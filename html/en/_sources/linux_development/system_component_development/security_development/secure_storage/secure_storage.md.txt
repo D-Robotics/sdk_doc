@@ -1,0 +1,443 @@
+# X5 Secure Storage Introduction
+X5 uses the open-source optee secure storage solution, as shown below:
+
+![](./_static/_images/secure_storage/secure-storage-overview_EN.png)
+
+In optee, there are two forms of secure storage:
+- One relies on the normal world file system, i.e., stored in the Linux-side file system, referred to as REE FS.
+- The other relies on the eMMC device's RPMB partition, where data is stored in RPMB.
+
+For REE FS, the storage path is `/data/tee`, which is a symbolic link currently pointing to the `/userdata/tee` directory.
+
+If customers wish to link to another directory, they should modify the startup script `etc/init.d/S97link_reefs.sh` accordingly:
+```shell
+function link_reefs() {
+        mkdir -p /userdata/tee
+        ln -s /userdata/tee /data/tee
+}
+```
+
+# KEY Management
+## File Encryption/Decryption Key Management
+In both RPMB and REE FS, data is stored in encrypted form. The following keys are involved in the encryption process:
+### SSK (Secure Storage Key)
+- SSK is a per-device key, meaning each X5 chip has a unique SSK.
+- Additionally, it is derived based on the customer's ROOT KEY. SSK is generated during OP-TEE boot and stored in secure memory. SSK is used to derive the TA Storage Key (TSK).
+- The SSK derivation algorithm is as follows:
+```
+SSK = HMACSHA256 (HUK, Chip ID || "Static String")
+```
+**Note: HUK (Hardware Unique Key), as a unique identifier for the device, is derived on the X5 platform using socid and the customer's ROOT KEY.**
+
+### TSK (Trusted Application Storage Key)
+- TSK is a per-trusted application key, meaning each TA has a unique TSK. It is generated from SSK and the TA's identifier (UUID). It is used to protect the FEK, in other words, to encrypt/decrypt the FEK.
+- The TSK derivation method is:
+```
+TSK = HMACSHA256 (SSK, TA_UUID)
+```
+
+### FEK (File Encryption Key)
+- When a new TEE file is created, a new FEK is generated via PRNG (Pseudo-Random Number Generator) for the TEE file, and the encrypted FEK is stored in the metadata file.
+- FEK is used to encrypt/decrypt TEE file information stored in the metadata file or data stored in block files.
+
+For more details, please refer to <a href="https://optee.readthedocs.io/en/latest/architecture/secure_storage.html" >https://optee.readthedocs.io/en/latest/architecture/secure_storage.html</a>
+
+**Note: ROOT KEY can be programmed under BL2/Uboot/Linux; refer to [eFuse Programming](../efuse/efuse_update.html) for details.**
+
+## RPMB KEY Management
+The design goal of RPMB is to prevent unauthorized data access or tampering. To achieve this, RPMB uses keys for data encryption, decryption, and authentication. The RPMB key forms the foundation of its security and integrity. It is typically used in the following areas:
+- Data Encryption: Data stored in RPMB is usually encrypted, ensuring that even if the data is illegally accessed, its content cannot be decrypted.
+- Data Signing and Verification: During every write and read operation, the RPMB key is used to generate and verify signatures, ensuring data integrity and authenticity, preventing replay attacks and tampering.
+- Authentication: The key is also used to authenticate the legitimacy of operations—only devices with the correct key can perform read/write operations on the RPMB region.
+
+The RPMB KEY can only be programmed once. It will be written by optee during the first access to RPMB. Similar to SSK, the RPMB KEY is also a per-device key, derived from the customer's ROOT KEY and the X5 socid.
+
+**Notes:**
+1. First access refers to reading/writing RPMB via optee. If RPMB is accessed through other means, such as Linux or Uboot, it will not trigger the programming of the RPMB KEY, and the KEY must be manually updated. Moreover, since the KEY can only be programmed once, if the KEY is programmed using Linux or Uboot RPMB tools, the secure storage described in this document will no longer be usable.
+2. Since the RPMB KEY can only be programmed once, by default, if the customer's ROOT KEY is not programmed, updating the RPMB KEY is prohibited. X5 supports forcibly generating and updating the RPMB KEY even when the ROOT KEY is not updated (i.e., when ROOT KEY is 0), by calling the interface `drobot_force_rpmb_key_ready` before accessing RPMB (not recommended).
+3. Both SSK and RPMB KEY are derived from the customer's ROOT KEY. Ensure that the ROOT KEY is updated before using RPMB or REE FS.
+4. REE FS relies on RPMB for implementation; therefore, when using REE FS, the same RPMB KEY considerations apply.
+
+# Secure Storage Operation Interfaces
+## Basic Information
+Header file: drobot_secure_storage.h
+
+Dynamic library: libsecure_storage.so
+
+Secure storage supports REE FS and RPMB, defined as follows:
+
+| Name      |  Meaning             |  Value             |
+| :-------- | :------------------- | :----------------- |
+| `SECURE_STORAGE_PRIVATE_RPMB`  | RPMB as Secure Storage | 0 |
+| `SECURE_STORAGE_PRIVATE_REE` | REE as Secure Storage | 1 |
+
+
+<span id="secure_storage_rtval"/> </span>
+## Return Value Description
+
+| Error Code | Macro Definition    | Description                             |
+| :---------- | :------------------ | :-------------------------------------- |
+| 0      | HBST_OK          | Success                             |
+| -1      | HBST_ERR_PARAM  | Parameter error     |
+| -2      | HBST_ERR_KEYNAME  | Invalid file path |
+| -3      | HBST_ERR_MALLOC          | Memory allocation failed in interface                 |
+| -4      | HBST_ERR_OPEN</br>  HBST_ERR_FILEOPEN | File open failed                 |
+| -5      | HBST_ERR_DELETE        | File deletion failed                 |
+| -6      | HBST_ERR_WR        | File write failed                 |
+| -7      | HBST_ERR_RD</br>  HBST_ERR_FILERD       | File read failed                 |
+| -8      | HBST_ERR_NULLOBJ        | File object is null                 |
+
+
+## API Reference
+
+[drobot_st_file_load](#drobot_st_file_load) : Read from secure storage  
+[drobot_st_file_store](#drobot_st_file_store) : Write to secure storage  
+[drobot_force_rpmb_key_ready](#drobot_force_rpmb_key_ready) : Force set ROOT KEY to ready state  
+[drobot_is_st_file_exist](#drobot_is_st_file_exist) : Check if a file exists in secure storage  
+[drobot_st_file_delete](#drobot_st_file_delete) : Delete a file from secure storage  
+[drobot_st_file_rename](#drobot_st_file_rename) : Rename a file in secure storage  
+[drobot_get_device_unlock](#drobot_get_device_unlock) : Get AVB unlock status  
+[drobot_set_device_unlock](#drobot_set_device_unlock) : Set AVB unlock status  
+
+## Interface Descriptions
+<span id="drobot_st_file_load"/> </span>
+
+### drobot_st_file_load
+#### 【Function Declaration】
+```C
+int64_t drobot_st_file_load(const char *file_name, char **output, uint32_t *len, uint32_t store_mode);
+```
+#### 【Function Description】
+Read data from secure storage
+#### 【Parameter Description】
+- [IN] char *file_name : Name of the file to be read
+- [OUT] char **output : Buffer to store the read data
+- [OUT] uint32_t *len : Length of the data read
+- [IN] uint32_t store_mode : Storage type, `SECURE_STORAGE_PRIVATE_RPMB` indicates RPMB, `SECURE_STORAGE_PRIVATE_REE` indicates REE FS
+#### 【Return Value】
+- Success: returns 0
+- Failure: non-zero, refer to [Return Value Description](#secure_storage_rtval)
+#### 【Notes】
+This function allocates memory for the read data; the caller is responsible for freeing it.
+#### 【Compatibility】
+X5 Linux / U-boot
+#### 【Example Code】
+```C
+int main(int argc, char *argv[])
+{
+    char *key_name = "test";
+    char *read_buffer = NULL;
+    uint32_t read_len = 0;
+    int32_t type_flag = SECURE_STORAGE_PRIVATE_RPMB;
+    int32_t ret = 0;
+
+    ret = drobot_st_file_load(key_name, &read_buffer, &read_len, type_flag);
+    if (ret) {
+        printf("read %s failed\n", key_name);
+        return -1;
+    }
+    /* do something */
+
+    /* do something done*/
+
+    free(read_buffer);
+    return 0;
+}
+```
+
+<span id="drobot_st_file_store"></span>
+
+### drobot_st_file_store
+#### 【Function Declaration】
+```C
+int64_t drobot_st_file_store(const char *file_name, char *input, uint32_t len, uint32_t store_mode);
+```
+#### 【Function Description】
+Write to secure storage
+#### 【Parameter Description】
+- [IN] char *file_name : Name of the file to be written
+- [IN] char *input : Input data buffer
+- [IN] uint32_t len : Length of data to write
+- [IN] uint32_t store_mode : Storage type, `SECURE_STORAGE_PRIVATE_RPMB` indicates RPMB, `SECURE_STORAGE_PRIVATE_REE` indicates REE FS
+#### 【Return Value】
+- Success: returns 0
+- Failure: non-zero, refer to [Return Value Description](#secure_storage_rtval)
+#### 【Notes】
+None
+#### 【Compatibility】
+X5 Linux / U-boot
+#### 【Example Code】
+```C
+int main(int argc, char *argv[])
+{
+    char *key_name = "test";
+    char *write_buffer = "1234567890";
+    int32_t type_flag = SECURE_STORAGE_PRIVATE_RPMB;
+    int32_t ret = 0;
+
+    ret = drobot_st_file_store(key_name, write_buffer , strlen(write_buffer) + 1, type_flag);
+    if (ret) {
+        printf("write %s failed\n", key_name);
+        return -1;
+    }
+    return 0;
+}
+```
+
+<span id="drobot_force_rpmb_key_ready"/> </span>
+
+### drobot_force_rpmb_key_ready
+#### 【Function Declaration】
+```C
+int32_t drobot_force_rpmb_key_ready(void);
+```
+#### 【Function Description】
+Force set ROOT KEY to ready state. Only effective when RPMB KEY has not been programmed.
+#### 【Parameter Description】
+None
+#### 【Return Value】
+- Success: returns 0
+- Failure: non-zero, refer to [Return Value Description](#secure_storage_rtval)
+#### 【Notes】
+During the first access to RPMB, the RPMB KEY is derived from the customer's ROOT KEY and the chip's unique ID. The ROOT KEY must be programmed by the customer; otherwise, updating the RPMB KEY is prohibited. If the customer does not wish to program the ROOT KEY, they can force set the ROOT KEY to ready state, allowing RPMB usage without programming the ROOT KEY.
+
+**Note: If this interface is used and RPMB is accessed, the RPMB KEY will be updated. If the ROOT KEY is programmed afterward, it will result in RPMB becoming inaccessible.**
+#### 【Compatibility】
+X5 Linux / U-boot
+#### 【Example Code】
+```C
+int main(int argc, char *argv[])
+{
+    char *key_name = "test";
+    char *write_buffer = "1234567890";
+    int32_t type_flag = SECURE_STORAGE_PRIVATE_RPMB;
+
+    ret = drobot_force_rpmb_key_ready();
+    if (ret) {
+        printf("force root key ready failed\n");
+        return -1;
+    }
+    ret = drobot_st_file_store(key_name, write_buffer , strlen(write_buffer) + 1, type_flag);
+    if (ret) {
+        printf("write %s failed\n", key_name);
+        return -1;
+    }
+    return 0;
+}
+```
+
+
+<span id="drobot_is_st_file_exist"/> </span>
+
+### drobot_is_st_file_exist
+#### 【Function Declaration】
+```C
+bool drobot_is_st_file_exist(const char *file_name, uint32_t store_mode);
+```
+#### 【Function Description】
+Check whether a file named "file_name" exists in secure storage
+#### 【Parameter Description】
+- [IN] char *file_name : Name of the file to search
+- [IN] uint32_t store_mode : Storage type, `SECURE_STORAGE_PRIVATE_RPMB` indicates RPMB, `SECURE_STORAGE_PRIVATE_REE` indicates REE FS
+#### 【Return Value】
+- Exists: returns true
+- Does not exist: returns false, refer to [Return Value Description](#secure_storage_rtval)
+#### 【Notes】
+None
+#### 【Compatibility】
+X5 Linux / U-boot
+#### 【Example Code】
+```C
+int main(int argc, char *argv[])
+{
+    char *key_name = "test";
+    int32_t type_flag = SECURE_STORAGE_PRIVATE_RPMB;
+    int32_t ret = 0;
+
+    ret = drobot_is_st_file_exist(key_name, type_flag);
+    if (ret) {
+       printf("%s is in secure storage\n", key_name);
+    } else {
+        printf("%s is not in secure storage\n", key_name);
+    }
+    return 0;
+}
+```
+
+
+<span id="drobot_st_file_delete"/> </span>
+
+### drobot_st_file_delete
+#### 【Function Declaration】
+```C
+int64_t drobot_st_file_delete(const char *file_name, uint32_t store_mode);
+```
+#### 【Function Description】
+Delete a file named "file_name" from secure storage
+#### 【Parameter Description】
+- [IN] char *file_name : Name of the file to delete
+- [IN] uint32_t store_mode : Storage type, `SECURE_STORAGE_PRIVATE_RPMB` indicates RPMB, `SECURE_STORAGE_PRIVATE_REE` indicates REE FS
+#### 【Return Value】
+- Success: returns 0
+- Failure: non-zero, refer to [Return Value Description](#secure_storage_rtval)
+#### 【Notes】
+None
+#### 【Compatibility】
+X5 Linux / U-boot
+#### 【Example Code】
+```C
+int main(int argc, char *argv[])
+{
+    char *key_name = "test";
+    int32_t type_flag = SECURE_STORAGE_PRIVATE_RPMB;
+    int32_t ret = 0;
+
+    ret = drobot_st_file_delete(key_name, type_flag);
+    if (ret) {
+            printf("delete [%s] failed ret:0x%x\n", key_name, ret);
+    } else {
+            printf("delete [%s] success\n", key_name);
+
+    }
+    return ret;
+}
+```
+
+
+<span id="drobot_st_file_rename"/> </span>
+
+### drobot_st_file_rename
+#### 【Function Declaration】
+```C
+int64_t drobot_st_file_rename(const char *old_name, const char *new_name, uint32_t store_mode);
+```
+#### 【Function Description】
+Rename a file named "old_name" in secure storage to "new_name"
+#### 【Parameter Description】
+- [IN] char *old_name : Current file name
+- [IN] char *new_name : New file name
+- [IN] uint32_t store_mode : Storage type, `SECURE_STORAGE_PRIVATE_RPMB` indicates RPMB, `SECURE_STORAGE_PRIVATE_REE` indicates REE FS
+#### 【Return Value】
+- Success: returns 0
+- Failure: non-zero, refer to [Return Value Description](#secure_storage_rtval)
+#### 【Notes】
+None
+#### 【Compatibility】
+X5 Linux / U-boot
+#### 【Example Code】
+```C
+int main(int argc, char *argv[])
+{
+    char *key_name = "test";
+    char *new_name = "secure";
+    int32_t type_flag = SECURE_STORAGE_PRIVATE_RPMB;
+    int32_t ret = 0;
+
+    ret = drobot_st_file_rename(key_name, new_name, type_flag);
+    if (ret) {
+            printf("rename [%s] to %s in failed ret:0x%x\n", key_name, new_name, ret);
+    } else {
+            printf("rename [%s] to %s in success ret:0x%x\n", key_name, new_name, ret);
+    }
+    return ret;
+}
+```
+
+
+<span id="drobot_get_device_unlock"/> </span>
+
+### drobot_get_device_unlock
+#### 【Function Declaration】
+```C
+int32_t drobot_get_device_unlock(bool *state);
+```
+#### 【Function Description】
+Get AVB unlock status
+#### 【Parameter Description】
+- [OUT] bool *state : Stores the obtained unlock state, 0 means lock, 1 means unlock
+#### 【Return Value】
+- Success: returns 0
+- Failure: non-zero, refer to [Return Value Description](#secure_storage_rtval)
+#### 【Notes】
+None
+#### 【Compatibility】
+X5 Linux / U-boot
+#### 【Example Code】
+```C
+int main(int argc, char *argv[])
+{
+    bool    unlock_state = 0;
+    int32_t ret = 0;
+
+    ret = drobot_get_device_unlock(&unlock_state);
+    if (ret == 0) {
+            printf("get unlock state:%d\n", unlock_state);
+    } else {
+        printf("get lock state failed\n");
+    }
+    return ret;
+}
+```
+
+
+<span id="drobot_set_device_unlock"/> </span>
+
+### drobot_set_device_unlock
+#### 【Function Declaration】
+```C
+int32_t drobot_set_device_unlock(bool state);
+```
+#### 【Function Description】
+Set AVB unlock status
+#### 【Parameter Description】
+- [IN] bool state : Unlock status, 0 means lock, 1 means unlock
+#### 【Return Value】
+- Success: returns 0
+- Failure: non-zero, refer to [Return Value Description](#secure_storage_rtval)
+#### 【Notes】
+AVB lock/unlock status can also be set via fastboot commands:
+```
+fastboot flashing lock
+fastboot flashing unlock
+```
+- The AVB lock/unlock status only takes effect when CONFIG_OPTEE_TA_AVB is enabled in Uboot. Currently disabled, the status is fixed as locked. In lock state, AVB and Dm-verity verification failures will force a reboot and partition switch; in unlock state, errors are only reported without forcing a partition switch.
+- AVB lock status is stored in RPMB. When attempting to access the lock status, if it does not exist, it will be created and set to lock state.
+#### 【Compatibility】
+X5 Linux / U-boot
+#### 【Example Code】
+```C
+int main(int argc, char *argv[])
+{
+    bool    w_lock_state = true;
+    int32_t ret = 0;
+
+    ret = drobot_set_device_unlock(w_lock_state);
+    if (ret) {
+            printf("set lock state failed\n");
+            return -1;
+    }
+    return 0;
+}
+```
+
+
+# Secure Storage Operation Commands
+## Basic Information
+Commands for accessing secure storage are provided under Uboot, useful for debugging.
+Disabled by default; must be enabled via:
+```
+DROBOT_OPTEE_RPMB_DEBUG_CMD=y
+```
+**Note: Secure storage access under Uboot only supports RPMB**
+
+## Usage
+Read RPMB: command format `x5_rpmb read [filename] [addr]`
+
+Parameter description:
+  - filename : Name of the file stored in RPMB
+  - addr : Memory address where the read data will be stored
+
+Write RPMB: command format `x5_rpmb write [filename] [addr] [len]`
+  - filename : Name of the file stored in RPMB
+  - addr : Memory address of the data to write
+  - len : Length of data to write, specified in hexadecimal

@@ -1,0 +1,77 @@
+# openssl engine
+
+## Overview
+
+The OpenSSL hardware engine allows users to easily integrate their own hardware into OpenSSL and replace the software algorithms provided by OpenSSL with their hardware implementations.
+
+**Implementation Principle of OpenSSL Engine**
+
+Many data structures in OpenSSL contain not only data but also various operations, and these operations are replaceable. Such operation sets are generally named `XXX_METHOD`, for example: DSA_METHOD, ECDH_METHOD, DH_METHOD, RSA_METHOD, etc. OpenSSL provides default software-based computation methods for various types. If a user implements their own `XXX_METHOD`, they can replace the methods provided by OpenSSL and use hardware to perform cryptographic operations.
+
+## Usage Instructions
+
+The X5 security system leverages the OpenSSL engine mechanism to support calling encryption and decryption modules in REE through OpenSSL interfaces, enabling related cryptographic operations.  
+Currently, the OpenSSL engine only supports symmetric encryption and HASH algorithms. For the list of supported algorithms, see [Algorithm List](1-Cryptographic_algorithms.html#span-id-algorithms-list-supported-algorithms)
+
+- Source code path: `hbre/openssl-engine/src`
+- Engine path on device: `/lib/engines-1.1/te600.so`
+- For usage examples, refer to: [OpenSSL Usage Example](#openssl-usage-example)
+
+**Note**  
+The X5 platform's use of the OpenSSL engine depends on the hardware security module TE600. The TE600 driver must be loaded first using `modprobe te_crypto`.  
+For more information about the hardware security module, refer to [Security Hardware Introduction](../security_ip/security_ip.html)
+
+## OpenSSL Usage Example
+
+## Symmetric Encryption and Decryption Example
+
+Use aes-128-cbc to encrypt and decrypt `plain.data`
+
+**Encryption Operation**
+
+```
+openssl enc -engine te600 -aes-128-cbc -in plain.data -out encrypt.data -K 12345678901234567890123456789012 -iv 0123456789abcdef0123456789abcdef
+```
+
+**Decryption Operation**
+
+```
+openssl enc -engine te600 -d -aes-128-cbc -in encrypt.data -out decrypt.data -K 12345678901234567890123456789012 -iv 0123456789abcdef0123456789abcdef
+```
+
+**Verification Comparison**
+
+Compare the original file `plain.data` with the decrypted file `decrypt.data`. If they are identical, the OpenSSL engine is functioning correctly.
+
+```
+~# md5sum decrypt.data  plain.data
+7572d7b68b5f11e2c5152d9a112372be  decrypt.data
+7572d7b68b5f11e2c5152d9a112372be  plain.data
+```
+
+## HASH Algorithm Example
+
+**Hardware Calculation**
+
+Calculate the MD5 hash of file `decrypt.data`
+
+```
+~# openssl dgst -engine te600 -md5 plain.data
+engine "te600" set.
+MD5(plain.data)= 7572d7b68b5f11e2c5152d9a112372be
+```
+
+From the above, the MD5 value calculated by the te600 hardware is `7572d7b68b5f11e2c5152d9a112372be`.
+
+**Software Calculation**
+
+Calculate the MD5 value using software algorithm
+
+```
+~# md5sum  plain.data
+7572d7b68b5f11e2c5152d9a112372be  plain.data
+```
+
+**Verification Comparison**
+
+Since the MD5 values from both methods are identical, the OpenSSL engine is functioning correctly.

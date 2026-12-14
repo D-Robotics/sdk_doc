@@ -1,0 +1,384 @@
+# Pinctrl Debug Guide
+
+## Overview
+
+Pinctrl (Pin Control) is a subsystem in the Linux kernel used to manage and configure hardware pins (such as GPIO pins, multiplexed pins, etc.). Its primary function is to provide flexible control over hardware pins, covering options such as pin function configuration, direction setting, pull-up/pull-down resistors, and more. Pinctrl functionality is typically implemented through configuration of Device Tree Source (DTS) files, enabling effective management and optimization of pin usage.
+
+## Features
+
+**Key characteristics of Pinctrl in the chip**:
+
+- **Multi-function pin control**: Supports various functions including GPIO, UART, SPI, I2C, PWM, etc.
+- **Pin direction and level configuration**: Allows setting pin input/output direction and output levels (high/low).
+- **Pin multiplexing**: Supports pin function multiplexing (MUX_ALT), allowing a single pin to serve multiple functions.
+- **Electrical characteristic configuration**: Enables configuration of pull-up/pull-down resistors, open-drain output, and other electrical properties.
+- **Device Tree support**: Configures pin functions and electrical characteristics via the Device Tree (DTS).
+- **Flexible pin assignment**: Supports dynamic allocation of pin functions and interfaces based on requirements.
+- **Scalability**: Supports extended configurations tailored to custom hardware needs.
+
+## Functional Description
+
+### Typical Applications of Pinctrl
+
+![pinctrl_Typical_Applications](_static/_images/11-Pinctrl_Ddebug_Guide_zh_CN/pinctrl_Typical_Applications.png)
+
+For example, in a Linux system, if we want to use a specific pin to control the on/off state of an LED, we can configure this pin through the Pinctrl subsystem. Typically, such configuration involves setting the pin's direction, logic level, and possibly its multiplexing function.
+
+### <span id="kernel-gpio-works"/> Pinctrl Functional Principle
+
+The core principle of Pinctrl is to describe the hardware platform's pin configuration through the Device Tree (DTS). The DTS defines each pin’s function, multiplexing mode, and electrical characteristics. The main controller initializes and manages pin configurations by parsing the pin controller nodes in the device tree.
+
+![Pinctrl_work](_static/_images/11-Pinctrl_Ddebug_Guide_zh_CN/pinctrl_work_EN.png)
+
+**Key invocation steps within the main control chip:**
+
+**1. Parse pin configuration from the device tree:**
+
+- The pinctrl configuration in the device tree typically defines the pin's function, multiplexing mode, and driver settings. The main controller parses these device tree properties to obtain the hardware pin configuration information.
+
+**2. Initialize and configure the pin controller**
+
+- The main controller initializes the hardware pin controller via the `horizon_pinctrl_probe` function in the driver. This step includes memory allocation, setup of device tree pin control information, and parsing of `GPIO bank` (pin group) configurations.
+- `horizon_pinctrl_parse_gpio_bank`: Parses GPIO pin group-related information from the device tree to initialize pin group configurations for the hardware controller.
+- `horizon_pinctrl_probe_dt`: Further parses pinctrl configurations in the device tree, reading settings such as pin multiplexing (muxing) and electrical configurations (e.g., pull-up, pull-down).
+
+**3. Device initialization and registration**
+
+- Use `devm_pinctrl_register_and_init` to register the pin controller. This function initializes the device, creates necessary device structures, and enables the main controller to utilize the pin controller.
+
+**4. Pin state management**
+
+- Pin configuration and state are applied via the `pinctrl_commit_state` function. States defined in the device tree (e.g., default state, sleep state) are set using the `pinctrl_select_state` function, allowing the main controller to manage different operational modes of the pins.
+
+**5. Pin request and configuration**
+
+- The main controller requests a specific pin via the `pin_request` function. Each pin must be "requested" and assigned to a specific function (e.g., GPIO or another peripheral function) before use. During the request, the system checks whether the pin is already occupied to prevent conflicts.
+
+**6. Pin multiplexing in the device tree**
+
+- Pinctrl uses `pinmux_enable_setting` to set the pin's multiplexing mode. These settings select the appropriate function based on the multiplexing configuration (horizon,pins) defined in the device tree.
+
+### Pinctrl Working Mechanism
+
+#### Pinctrl and the GPIO Subsystem
+
+In Linux, GPIO operations are performed through the Pinctrl subsystem. When the driver layer uses Pinctrl, it enters the Pinctrl core layer to analyze pin enumeration, mapping, and configuration, thereby completing pin setup and management. The Pinctrl subsystem effectively avoids potential pin conflicts and configuration errors that may occur with traditional direct register manipulation.
+
+![pinctrl_and_gpio_subsystem](_static/_images/11-Pinctrl_Ddebug_Guide_zh_CN/pinctrl_and_gpio_subsystem.png)
+
+The traditional method of pin configuration usually involves direct manipulation of corresponding registers. However, this approach is not only cumbersome but also error-prone (e.g., pin function conflicts). To simplify this process and avoid potential issues, the pinctrl subsystem was introduced. For users, the key tasks are limited to the following:
+
+- Retrieve pin information from the device tree.
+- Configure the pin's multiplexing function based on the retrieved information.
+- Set the pin's electrical characteristics (e.g., pull-up/pull-down, speed, drive strength) based on the obtained pin information.
+
+#### Pinctrl Subsystem Architecture
+
+![pinctrl_structure](_static/_images/11-Pinctrl_Ddebug_Guide_zh_CN/pinctrl_structure.png)
+
+As shown in the figure above, the Pinctrl core layer is an abstraction layer in the Linux kernel. It provides communication interfaces for SoC pin controller drivers (Pin Controller Driver) at the lower level and offers pin control capabilities to upper-layer drivers. Specific functions include pin multiplexing configuration, electrical characteristic settings (such as pull-up/pull-down resistors, drive strength), and providing pin operation interfaces for the GPIO subsystem.
+
+### Driver Code
+
+#### Kernel Space
+
+```bash
+kernel/drivers/pinctrl/hobot/aon.c # Pinctrl driver source file
+kernel/drivers/pinctrl/hobot/common.c # Pinctrl driver source file
+kernel/drivers/pinctrl/hobot/display.c # Pinctrl driver source file
+kernel/drivers/pinctrl/hobot/dsp.c # Pinctrl driver source file
+kernel/drivers/pinctrl/hobot/hsio.c # Pinctrl driver source file
+kernel/drivers/pinctrl/hobot/lsio.c # Pinctrl driver source file
+kernel/drivers/pinctrl/hobot/common.h # Pinctrl driver header file
+```
+
+#### Kernel Configuration
+
+```kconfig
+CONFIG_PINCTRL_SINGLE
+```
+
+![pinctrl-kernel-menuconfig](_static/_images/11-Pinctrl_Ddebug_Guide_zh_CN/pinctrl-kernel-menuconfig.png)
+
+#### Pinctrl DTS Configuration
+
+The device tree definition for the Pinctrl controller is located in the `arch/arm64/boot/dts/hobot/x5.dtsi` file under the kernel folder of the BSP source package.
+
+## Using Pinctrl
+
+### Driver DTS Configuration
+
+Before using Pinctrl, the driver must configure relevant Pinctrl configuration groups in the device tree. The device tree specifies pin control configuration groups using the `pinctrl-names` and `pinctrl-0` properties. During the probe phase, the driver applies the corresponding pin group configuration to the registers based on the device tree settings.
+
+Example:  
+UART2 configuration in the device tree file:
+
+```shell
+/* arch/arm64/boot/dts/hobot/x5-evb.dts */
+&uart2 {
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&pinctrl_uart2>;
+};
+```
+
+Pin control configuration (`pinctrl_uart2`):
+
+```shell
+/* arch/arm64/boot/dts/hobot/pinmux-func.dtsi */
+	pinctrl_uart2: uart2grp {
+		horizon,pins = <
+			LSIO_UART2_RX  LSIO_PINMUX_3 BIT_OFFSET16  MUX_ALT0 &pconf_drv_pu_mid_3v3
+			LSIO_UART2_TX  LSIO_PINMUX_3 BIT_OFFSET18  MUX_ALT0 &pconf_drv_pu_mid_3v3
+		>;
+	};
+};
+```
+
+Explanation of this configuration:
+
+- **&uart2**: This node refers to a hardware peripheral named uart2. In the device tree, the `&` symbol indicates a reference to a peripheral already defined elsewhere. This node indicates that the UART2 peripheral is enabled with a status of "okay", meaning the peripheral is active.
+- **status**: This line enables the UART2 peripheral.
+- **pinctrl-names**: Defines the pin control name "default", representing the default pin control state.
+- **pinctrl-0**: Indicates that the pin control configuration uses the configuration node labeled `pinctrl_uart2`. Details are as follows:
+
+  - **pinctrl_uart2: uart2grp**: Defines a pin group named uart2grp and assigns it the label `pinctrl_uart2` for referencing elsewhere.
+  - **horizon,pins = <...>**: Describes the configuration of two UART2 pins, including the receive pin (LSIO_UART2_RX) and transmit pin (LSIO_UART2_TX). Each pin consists of four parts:
+    - **Pin name (LSIO_UART2_RX and LSIO_UART2_TX)**: Represents the UART2 receive (RX) and transmit (TX) pins, identifying their physical locations on the hardware.
+    - **Pin multiplexing (LSIO_PINMUX_3)**: Represents the pin's multiplexing group.
+    - **Offset (BIT_OFFSET16 and BIT_OFFSET18)**: These are bit offsets associated with the pin, used to locate the pin within a register.
+    - **Pin multiplexing function (MUX_ALT0)**: MUX_ALT0 indicates the pin's multiplexing mode. Here, it means the pin is configured for UART functionality (rather than other functions).
+    - **Driver configuration (&pconf_drv_pu_mid_3v3)**: Refers to a driver configuration node `pconf_drv_pu_mid_3v3`, which defines the pin's electrical attributes such as voltage domain, pull-up/pull-down, and drive strength.
+
+Additionally, GPIO function configurations are provided in `arch/arm64/boot/dts/hobot/pinmux-gpio.dtsi`, as follows:
+
+```dts
+/* arch/arm64/boot/dts/hobot/pinmux-gpio.dtsi */
+	lsio_gpio0_8: lsio_gpio0_8 {
+		horizon,pins = <
+			LSIO_UART2_RX	LSIO_PINMUX_3 BIT_OFFSET16	MUX_ALT2	&pconf_input_en_3v3
+		>;
+	};
+
+	lsio_gpio0_9: lsio_gpio0_9 {
+		horizon,pins = <
+			LSIO_UART2_TX	LSIO_PINMUX_3 BIT_OFFSET18	MUX_ALT2	&pconf_input_en_3v3
+		>;
+	};
+```
+
+- **lsio_gpio0_8: lsio_gpio0_8**: This is a configuration node for a GPIO pin, indicating the settings for gpio0_8. This pin is configured as a GPIO corresponding to LSIO_UART2_RX (UART2 receive pin).
+- **horizon,pins = <...>**: Describes the multiplexing setting for this pin. The content is similar to the UART2 configuration above, except that MUX_ALT2 indicates the pin's multiplexing function is set to GPIO.
+- **&pconf_input_en_3v3**: References a pin driver configuration node named `pconf_input_en_3v3`, indicating that the pin is configured in input mode and operates at 3.3V.
+
+**Complete pinctrl attributes in the device tree include:**
+
+- Pin-mux configuration: Used to assign a pin to a specific function, supporting up to four functions.
+    - MUX_ALT0 0x0
+    - MUX_ALT1 0x1
+    - MUX_ALT2 0x2
+    - MUX_ALT3 0x3
+- drive-strength: Output current drive level of the pin. The detailed drive strength table is as follows:
+
+IOL Low Level Output Current @VOL (max) = 0.125*VDDIO
+
+| DS   (Drive Strength) | Typical Current | Unit |
+|:---------------------:|:---------------:|------|
+|         0b0000        |       3.8       | mA   |
+|         0b0001        |       5.7       | mA   |
+|         0b0010        |       7.5       | mA   |
+|         0b0011        |       9.4       | mA   |
+|         0b0100        |      11.3       | mA   |
+|         0b0101        |      13.2       | mA   |
+|         0b0110        |      15.0       | mA   |
+|         0b0111        |      16.9       | mA   |
+|         0b1000        |      18.8       | mA   |
+|         0b1001        |      20.7       | mA   |
+|         0b1010        |      22.6       | mA   |
+|         0b1011        |      24.4       | mA   |
+|         0b1100        |      26.3       | mA   |
+|         0b1101        |      28.2       | mA   |
+|         0b1110        |      30.0       | mA   |
+|         0b1111        |      31.9       | mA   |
+
+IOH High Level Output Current @VOH (min) = 0.75*VDDIO
+
+| DS   (Drive Strength) | Typical Current | Unit |
+|:---------------------:|:---------------:|------|
+|         0b0000        |       5.3       | mA   |
+|         0b0001        |       7.9       | mA   |
+|         0b0010        |      10.6       | mA   |
+|         0b0011        |      13.2       | mA   |
+|         0b0100        |      15.8       | mA   |
+|         0b0101        |      18.5       | mA   |
+|         0b0110        |      21.1       | mA   |
+|         0b0111        |      23.7       | mA   |
+|         0b1000        |      26.3       | mA   |
+|         0b1001        |      29.0       | mA   |
+|         0b1010        |      31.6       | mA   |
+|         0b1011        |      34.2       | mA   |
+|         0b1100        |      36.9       | mA   |
+|         0b1101        |      39.5       | mA   |
+|         0b1110        |      42.1       | mA   |
+|         0b1111        |      44.7       | mA   |
+
+- Pull-up/pull-down configuration: Each pin supports pull-up/pull-down settings. Default configurations can be set in `arch/arm64/boot/dts/hobot/pinmux-func.dtsi`. Supported configurations include:
+    - bias-pull-up
+    - bias-disable
+    - bias-pull-down
+
+- Schmitt trigger configuration: A Schmitt trigger effectively removes noise from input signals and stabilizes the output. Its key feature is having upper and lower thresholds; the output changes only when the input signal crosses these thresholds.
+
+Each pin's pinctrl attribute configuration should be selected according to the document **"X5 PIN SW Reg.xlsx"**, as shown below:
+
+- Column 1: 0x38, represents the pin register. For example, if the base address of LSIO is 0x3418_0000, then the address of `lsio_uart2_txd_pu` = base address + pin register.
+- Column 2: lsio_pin_ctrl_12, represents the register address name.
+- Column 3: RW, typically indicates register or memory region access permissions. It means the region can be read (Read) and written (Write).
+- Column 4: Bit offset, represents the corresponding register field.
+- Column 5: Corresponding register field.
+- Column 6: Default value of the register function.
+- Column 7: Functional description of different registers, such as pull-up/pull-down, Schmitt trigger, voltage domain, drive strength.
+
+| 0x38 | lsio_pin_ctrl_12 | RW  | [31]    | lsio_uart2_ms     | 0x0 | SDIO mode select for PAD LSIO_UART2_TXD, LSIO_UART2_RXD, LSIO_UART3_TXD, LSIO_UART3_RXD, LSIO_UART4_TXD, LSIO_UART4_RXD: 0: 3.3V; 1: 1.8V |
+|------|------------------|-----|---------|-------------------|-----|-------------------------------------------------------------------------------------------------------------------------------------------------------------|
+|      |                  | RSV | [30:15] | RSV               | 0x0 | Reserved bits                                                                                                                                             |
+|      |                  | RW  | [14]    | lsio_uart2_txd_pu | 0x0 | lsio_uart2_txd pull-up enable: 1: enable; 0: disable                                                                                                      |
+|      |                  | RW  | [13]    | lsio_uart2_txd_pd | 0x0 | lsio_uart2_txd pull-down enable: 1: enable; 0: disable                                                                                                    |
+|      |                  | RW  | [12:9]  | lsio_uart2_txd_ds | 0x3 | lsio_uart2_txd driving selector                                                                                                                             |
+|      |                  | RW  | [8]     | lsio_uart2_txd_st | 0x0 | lsio_uart2_txd Schmitt trigger enable: 1: enable; 0: disable                                                                                                |
+|      |                  | RSV | [7]     | RSV               | 0x0 | Reserved bits                                                                                                                                             |
+|      |                  | RW  | [6]     | lsio_uart2_rxd_pu | 0x0 | lsio_uart2_rxd pull-up enable: 1: enable; 0: disable                                                                                                      |
+|      |                  | RW  | [5]     | lsio_uart2_rxd_pd | 0x0 | lsio_uart2_rxd pull-down enable: 1: enable; 0: disable                                                                                                    |
+|      |                  | RW  | [4:1]   | lsio_uart2_rxd_ds | 0x3 | lsio_uart2_rxd driving selector                                                                                                                             |
+|      |                  | RW  | [0]     | lsio_uart2_rxd_st | 0x0 | lsio_uart2_rxd Schmitt trigger enable: 1: enable; 0: disable                                                                                                |
+
+#### Pinctrl Device Tree Parsing
+
+![Pinctrl_device_tree](_static/_images/11-Pinctrl_Ddebug_Guide_zh_CN/pinctrl_device_tree_EN.png)
+
+### Driver Invocation Code
+
+In the driver code, first obtain the pin controller via `devm_pinctrl_get`. Then, use `pinctrl_lookup_state` to retrieve and switch to the corresponding pin configuration state.
+
+```c
+static int hobot_pinctrl_probe(struct platform_device *pdev)
+{
+    ...
+    g_xxx_dev->pinctrl = devm_pinctrl_get(&pdev->dev);
+    if (IS_ERR(g_xxx_dev->pinctrl)) {
+        dev_warn(&pdev->dev, "pinctrl get none\n");
+        g_xxx_dev->pins_xxxx = NULL;
+    }
+    ...
+        /* Look up state according to pinctrl-names */
+        g_xxx_dev->pins_xxxx = pinctrl_lookup_state(g_xxx_dev->pinctrl, "xxx_func");
+    if (IS_ERR(g_xxx_dev->pins_xxxx)) {
+        dev_info(&pdev->dev, "xxx_func get error %ld\n",
+                PTR_ERR(g_xxx_dev->pins_xxxx));
+        g_xxx_dev->pins_xxxx = NULL;
+    }
+    ...
+}
+int xxxx_pinmux_select(void)
+{
+    if (!g_xxx_dev->pins_xxxx)
+        return -ENODEV;
+    /* Switch to the corresponding state */
+        return pinctrl_select_state(g_xxx_dev->pinctrl, g_xxx_dev->pins_xxxx);
+}
+```
+
+### User Space Debugging
+
+#### U-Boot Space
+
+Pinctrl functionality is closely related to I/O domains and GPIO. In the **[IO-DOMAIN_UBOOT](12-IO-DOMAIN_Debug_Guide_zh_CN.html#command-query-and-usage)** phase, relevant commands can be used to debug and modify voltage domain functions.
+
+#### Kernel Space
+
+If the Linux kernel's CONFIG_DEBUG_FS option is enabled in the kernel configuration and the debugfs filesystem is mounted, the kernel provides a debugfs interface for Pinctrl.
+
+First, check whether debugfs has been mounted. If the following command outputs non-empty results, debugfs is currently mounted:
+
+```bash
+mount | grep debugfs
+```
+
+If the output is empty, execute the following command to mount debugfs:
+
+```bash
+mount -t debugfs none /sys/kernel/debug
+```
+
+After ensuring debugfs is mounted, users can view Pinctrl information under debugfs in user space.  
+Taking the lsio subsystem as an example, the debugfs node path for the lsio subsystem is: `/sys/kernel/debug/pinctrl/34180000.lsio_iomuxc/`
+
+Nodes under this directory allow viewing Pinctrl information for lsio domain pins (the following command output is **for reference only**; actual nodes depend on the Linux kernel code):
+
+``` bash
+root@buildroot:~$ ls /sys/kernel/debug/pinctrl/34180000.lsio_iomuxc/
+gpio-ranges  pinconf-groups  pinconf-pins  pingroups  pinmux-functions  pinmux-pins  pinmux-select  pins
+```
+
+Take "pinmux-pins" as an example. This node shows which pins are configured into configuration groups. (The following command output is **for reference only**; actual output varies with DTS configuration.)
+
+```bash
+root@buildroot:~$ cat /sys/kernel/debug/pinctrl/34180000.lsio_iomuxc/pinmux-pins
+pin 14 (lsio_spi0_sclk): (MUX UNCLAIMED) (GPIO UNCLAIMED)
+pin 36 (lsio_spi0_ssn): (MUX UNCLAIMED) (GPIO UNCLAIMED)
+pin 37 (lsio_spi0_miso): vdd08_gpu_reg@3 (GPIO UNCLAIMED) function lsio_iomuxc group lsio_gpio1_5
+pin 38 (lsio_spi0_mosi): soc:cam:vcon@3 (GPIO UNCLAIMED) function lsio_iomuxc group lsio_gpio1_6
+pin 15 (lsio_spi1_ssn_1): (MUX UNCLAIMED) (GPIO UNCLAIMED)
+pin 16 (lsio_spi1_sclk): (MUX UNCLAIMED) (GPIO UNCLAIMED)
+pin 17 (lsio_spi1_ssn): (MUX UNCLAIMED) (GPIO UNCLAIMED)
+pin 18 (lsio_spi1_miso): (MUX UNCLAIMED) (GPIO UNCLAIMED)
+pin 19 (lsio_spi1_mosi): (MUX UNCLAIMED) (GPIO UNCLAIMED)
+pin 20 (lsio_spi2_sclk): 34020000.spi (GPIO UNCLAIMED) function lsio_iomuxc group spi2grp
+pin 21 (lsio_spi2_ssn): 34020000.spi (GPIO UNCLAIMED) function lsio_iomuxc group spi2grp
+pin 22 (lsio_spi2_miso): 34020000.spi (GPIO UNCLAIMED) function lsio_iomuxc group spi2grp
+pin 23 (lsio_spi2_mosi): 34020000.spi (GPIO UNCLAIMED) function lsio_iomuxc group spi2grp
+pin 24 (lsio_spi3_sclk): 3d060000.mipi_host (GPIO UNCLAIMED) function lsio_iomuxc group lsio_gpio0_24
+pin 25 (lsio_spi3_ssn): 34110000.lpwm (GPIO UNCLAIMED) function lsio_iomuxc group pinctrl_lpwm1_1
+pin 26 (lsio_spi3_miso): 3d080000.mipi_host (GPIO UNCLAIMED) function lsio_iomuxc group lsio_gpio0_26
+pin 27 (lsio_spi3_mosi): 3d090000.mipi_host (GPIO UNCLAIMED) function lsio_iomuxc group lsio_gpio0_27
+pin 28 (lsio_spi4_sclk): 341a0000.serial (GPIO UNCLAIMED) function lsio_iomuxc group uart5grp
+pin 29 (lsio_spi4_ssn): 341a0000.serial (GPIO UNCLAIMED) function lsio_iomuxc group uart5grp
+pin 30 (lsio_spi4_miso): (MUX UNCLAIMED) (GPIO UNCLAIMED)
+pin 31 (lsio_spi4_mosi): 35010000.gmac-tsn (GPIO UNCLAIMED) function lsio_iomuxc group lsio_gpio0_31
+pin 32 (lsio_spi5_sclk): 34100000.lpwm (GPIO UNCLAIMED) function lsio_iomuxc group pinctrl_lpwm0_0
+pin 33 (lsio_spi5_ssn): 34100000.lpwm (GPIO UNCLAIMED) function lsio_iomuxc group pinctrl_lpwm0_1
+pin 34 (lsio_spi5_miso): 34100000.lpwm (GPIO UNCLAIMED) function lsio_iomuxc group pinctrl_lpwm0_2
+pin 35 (lsio_spi5_mosi): 34100000.lpwm (GPIO UNCLAIMED) function lsio_iomuxc group pinctrl_lpwm0_3
+pin 39 (lsio_i2c0_scl): (MUX UNCLAIMED) (GPIO UNCLAIMED)
+pin 40 (lsio_i2c0_sda): (MUX UNCLAIMED) (GPIO UNCLAIMED)
+pin 41 (lsio_i2c1_scl): 34170000.pwm (GPIO UNCLAIMED) function lsio_iomuxc group pinctrl_pwm3_0
+pin 42 (lsio_i2c1_sda): 34170000.pwm (GPIO UNCLAIMED) function lsio_iomuxc group pinctrl_pwm3_1
+pin 43 (lsio_i2c2_scl): 340d0000.i2c (GPIO UNCLAIMED) function lsio_iomuxc group i2c2grp
+pin 44 (lsio_i2c2_sda): 340d0000.i2c (GPIO UNCLAIMED) function lsio_iomuxc group i2c2grp
+pin 45 (lsio_i2c3_scl): (MUX UNCLAIMED) (GPIO UNCLAIMED)
+pin 46 (lsio_i2c3_sda): (MUX UNCLAIMED) (GPIO UNCLAIMED)
+pin 47 (lsio_i2c4_scl): 340f0000.i2c (GPIO UNCLAIMED) function lsio_iomuxc group i2c4grp
+pin 48 (lsio_i2c4_sda): 340f0000.i2c (GPIO UNCLAIMED) function lsio_iomuxc group i2c4grp
+pin 0 (lsio_uart7_rx): gpiochip8 (GPIO UNCLAIMED) function lsio_iomuxc group lsio_gpio0_0
+pin 1 (lsio_uart7_tx): gpiochip8 (GPIO UNCLAIMED) function lsio_iomuxc group lsio_gpio0_1
+pin 3 (lsio_uart7_rts): gpiochip8 (GPIO UNCLAIMED) function lsio_iomuxc group lsio_gpio0_3
+pin 2 (lsio_uart7_cts): gpiochip8 (GPIO UNCLAIMED) function lsio_iomuxc group lsio_gpio0_2
+pin 4 (lsio_uart1_rx): gpiochip8 (GPIO UNCLAIMED) function lsio_iomuxc group lsio_gpio0_4
+pin 5 (lsio_uart1_tx): gpiochip8 (GPIO UNCLAIMED) function lsio_iomuxc group lsio_gpio0_5
+pin 7 (lsio_uart1_rts): gpiochip8 (GPIO UNCLAIMED) function lsio_iomuxc group lsio_gpio0_7
+pin 6 (lsio_uart1_cts): gpiochip8 (GPIO UNCLAIMED) function lsio_iomuxc group lsio_gpio0_6
+pin 8 (lsio_uart2_rx): 34080000.serial (GPIO UNCLAIMED) function lsio_iomuxc group uart2grp
+pin 9 (lsio_uart2_tx): 34080000.serial (GPIO UNCLAIMED) function lsio_iomuxc group uart2grp
+pin 10 (lsio_uart3_rx): 341c0000.i2c (GPIO UNCLAIMED) function lsio_iomuxc group i2c5grp
+pin 11 (lsio_uart3_tx): 341c0000.i2c (GPIO UNCLAIMED) function lsio_iomuxc group i2c5grp
+pin 12 (lsio_uart4_rx): gpiochip8 (GPIO UNCLAIMED) function lsio_iomuxc group lsio_gpio0_12
+pin 13 (lsio_uart4_tx): gpiochip8 (GPIO UNCLAIMED) function lsio_iomuxc group lsio_gpio0_13
+```
+
+Example explanation of printed details:
+
+- pin 36: indicates the pin number is 36.
+- lsio_spi0_miso: indicates the name of the pin.
+- vdd08_gpu_reg@3: indicates that this pin is used by the `vdd08_gpu_reg` node in the device tree.
+- function lsio_iomuxc: indicates that the pin's function is managed by the `lsio_iomuxc` (IOMUX controller).
+- group lsio_gpio1_5: indicates the pin belongs to the `lsio_gpio1_5` group, meaning the pin is multiplexed for GPIO functionality.

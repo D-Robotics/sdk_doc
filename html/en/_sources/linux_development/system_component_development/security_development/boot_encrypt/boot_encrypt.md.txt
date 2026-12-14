@@ -1,0 +1,158 @@
+# boot encryption introduction
+
+The Linux kernel image is the core component of the operating system, responsible for managing hardware, executing process scheduling, memory management, and other system-level tasks. Therefore, its security is crucial to the overall security of the operating system.
+
+**Purpose of Kernel encryption**
+- Prevent unauthorized access: Encrypting the kernel image prevents unauthorized users from viewing kernel files, ensuring system confidentiality and integrity.
+- Prevent tampering: Attackers might inject malicious code or backdoors, potentially leading to full system compromise.
+- Enhance boot chain security: Improve the security of the boot process and prevent malicious modifications to the boot loading sequence.
+
+**Impact caused by Kernel encryption**
+- Performance overhead: Encryption and decryption operations require computational resources, which may lead to boot delays or reduced system performance.
+- Key management: Managing encryption keys is challenging, especially on embedded devices; key leakage could severely compromise system security.
+- Compatibility issues: Encrypted kernel images may face compatibility problems on certain hardware or configurations, particularly with bootloaders that support encryption.
+
+# boot encryption usage
+## boot encryption principle
+In a FIT (Flattened Image Tree) image, the `cipher` parameter is used to specify options related to encryption. FIT images are commonly used in embedded systems and support various encryption methods to protect kernel images, device trees, root file systems, and other files. By configuring the `cipher` parameter, details such as encryption algorithms and key management can be specified during the encryption and decryption processes.
+
+X5 supports encryption of the Kernel (i.e., the boot partition) using AES symmetric encryption, which is disabled by default.  
+Boot encryption can be enabled by adding the `cipher` parameter via a FIT package.
+
+The `cipher` parameter includes the following properties:
+- `algo`: Encryption algorithm used, supporting multiple algorithms separated by commas, e.g., `aes,sha256,rsa2048`
+- `key-name-hint`: Key file used for encryption
+- `iv-name-hint`: IV (Initialization Vector) file used for encryption
+
+The X5 BSP pre-configures `.its` files based on use cases. The path is: `device/horizon/x5/board_cfg/soc/boot_its`.
+
+| its file | Supports Recovery | Boot encryption enabled |
+|----------|-------------------|-------------------------|
+| x5-common.its | N | N |
+| x5-recovery.its | Y | N |
+| x5-enc-common.its | N | Y |
+| x5-enc-recovery.its | Y | Y |
+
+Taking `x5-common.its` and `x5-enc-common.its` as examples, the difference between them is the addition of the `cipher` property as shown below:
+```diff
+26c26,32
+<                       */
+---
+...(code partially omitted)...
+>                       cipher {
+>                               algo = "aes128";
+>                               key-name-hint = "fit_enc_key";
+>                               iv-name-hint = "fit_enc_iv";
+>                       };
+...(code partially omitted)...
+```
+
+The build script `build/mk_boot.sh` selects different `.its` files based on the use case and invokes the `mkimage` tool to generate the FIT image:
+```shell
+function pack_boot_fit()
+{
+	# ...(code partially omitted)...
+	if [ "${HR_RECOVERY_MODE}" = "yes" ];then      # Supports Recovery
+		if [ "${HR_BOOT_ENC}" = "true" ];then      # Boot encryption enabled
+			cp -a "${HR_BOARD_CONF_DIR}"/boot_its/x5-enc-recovery.its "${KERNEL_DEPLOY_DIR}/x5.its"
+			"${MKIMAGE_PREFIX}"/mkimage -f "${KERNEL_DEPLOY_DIR}"/x5.its \
+				"${HR_TARGET_PRODUCT_DIR}"/boot.img -k "${HR_BOARD_CONF_DIR}"/key_files
+		else                                       # Boot encryption disabled
+			cp -a "${HR_BOARD_CONF_DIR}"/boot_its/x5-recovery.its "${KERNEL_DEPLOY_DIR}/x5.its"
+			"${MKIMAGE_PREFIX}"/mkimage -f "${KERNEL_DEPLOY_DIR}"/x5.its \
+				"${HR_TARGET_PRODUCT_DIR}"/boot.img
+		fi
+	else                                           # Recovery disabled
+		if [ "${HR_BOOT_ENC}" = "true" ];then      # Boot encryption enabled
+			cp -a "${HR_BOARD_CONF_DIR}"/boot_its/x5-enc-common.its "${KERNEL_DEPLOY_DIR}/x5.its"
+			"${MKIMAGE_PREFIX}"/mkimage -f "${KERNEL_DEPLOY_DIR}"/x5.its \
+				"${HR_TARGET_PRODUCT_DIR}"/boot.img -k "${HR_BOARD_CONF_DIR}"/key_files
+		else                                       # Boot encryption disabled
+			cp -a "${HR_BOARD_CONF_DIR}"/boot_its/x5-common.its "${KERNEL_DEPLOY_DIR}/x5.its"
+			"${MKIMAGE_PREFIX}"/mkimage -f "${KERNEL_DEPLOY_DIR}"/x5.its \
+				"${HR_TARGET_PRODUCT_DIR}"/boot.img
+		fi
+	fi
+
+	# ...(code partially omitted)...
+}
+```
+
+## Enabling boot encryption
+Boot encryption is disabled by default. To enable it, add `export HR_BOOT_ENC="true"` in the board configuration file.
+
+Users should modify the configuration file according to their needs. For example, using `device/horizon/x5/board_x5_evb_debug_config.mk`:
+
+```diff
+diff --git a/board_x5_evb_debug_config.mk b/board_x5_evb_debug_config.mk
+index 3981858..3443367 100644
+--- a/board_x5_evb_debug_config.mk
++++ b/board_x5_evb_debug_config.mk
+@@ -8,7 +8,7 @@ export HR_TARGET_MODE="debug"
+
+ # Board name, corresponding to each new hardware model
+ export HR_BOARD_TYPE="soc"
++export HR_BOOT_ENC="true"
+ # Output directory for compilation
+```
+**Note: After modifying the configuration file, run `./bd.sh lunch` to select the corresponding configuration so that the settings take effect.**
+
+# boot key storage
+## boot encryption key storage
+Secure storage of boot keys is the first step in preventing malicious attacks.  
+The X5 BSP uses the following paths for the key and IV files used in boot encryption:  
+`device/horizon/x5/board_cfg/soc/key_files/fit_enc_key.bin` and  
+`device/horizon/x5/board_cfg/soc/key_files/fit_enc_iv.bin`.
+
+Users can replace these with their own key files as needed.
+
+**Note: The contents of the key and IV files must be saved in ASCII character format.**
+
+## U-Boot retrieving the key
+In the embedded system boot process, U-Boot needs to decrypt the kernel image during boot, which requires a decryption key. To ensure kernel image security, keys should not be hard-coded into U-Boot or kernel source code. Instead, keys should be stored in the U-Boot boot environment for retrieval at boot time. This process involves key storage, retrieval, and execution of decryption operations.
+
+X5 U-Boot supports two methods for obtaining the key:
+- [Method 1: Retrieve via DTS](#uboot_getkey_1)
+- [Method 2: Retrieve via RPMB](#uboot_getkey_2)
+
+<span id="uboot_getkey_1"/> </span>
+
+### Method 1: Retrieve via DTS
+On some embedded platforms, U-Boot uses the device tree to describe hardware configuration and resources. The Device Tree is essentially a data structure that U-Boot uses to identify hardware components and perform initialization. It can also be used to store key information required for decrypting the kernel.
+
+#### Usage
+The X5 U-Boot device tree file is located at `uboot/arch/arm/dts/x5.dtsi`. Add a `cipher` node at the root node and modify the `key` and `iv` properties as shown below:
+
+```C
+cipher {
+        key-aes128-fit_enc_key-fit_enc_iv {
+                key = "2222222222222222";
+                iv =  "1111111111111111";
+        };
+};
+```
+
+**Note: The device tree is typically unencrypted, which may expose the key.**
+
+<span id="uboot_getkey_2"/> </span>
+
+### Method 2: Retrieve via RPMB
+Compared to Method 1 (retrieving the key from DTS), a more secure approach is to store the key in a hardware security module. For eMMC storage media, the RPMB can be used to store the key.
+
+#### RPMB Introduction
+eMMC contains a special storage area called RPMB (Replay Protected Memory Block), an encrypted and protected region designed for storing sensitive data. Its main features include data protection and anti-replay attack mechanisms, achieved through encryption and signing to ensure data integrity and security.
+
+RPMB features:
+- Tamper-proof: Data in the RPMB area is encrypted and cannot be accessed directly by normal read/write operations. All read and write operations require key authentication.
+- Key protection: RPMB uses a key (typically generated and stored within the hardware) to encrypt stored data. This key is protected and cannot be directly read.
+- Anti-replay attack: RPMB provides mechanisms to prevent replay attacks, ensuring each write operation is unique and preventing data from being resubmitted.
+- Isolated area: RPMB is an independent region of the eMMC card, typically isolated from other storage areas (such as user data partitions).
+
+#### Usage
+To enable U-Boot to read the key and IV from RPMB, enable the U-Boot option: `CONFIG_DROBOT_BOOT_KEY_IN_RPMB`
+
+**Note**
+
+The name under which the key is stored in RPMB must match the one in the `.its` file, i.e., `fit_enc_key`, and the IV name is `fit_enc_iv`. The key and IV written into RPMB must be represented in ASCII format.
+
+For more information on RPMB usage, refer to [secure storage](../secure_storage/secure_storage.html)

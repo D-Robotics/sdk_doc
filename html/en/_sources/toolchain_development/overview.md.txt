@@ -1,0 +1,42 @@
+<!--
+ * @Author: xiaodong03.zhang xiaodong03.zhang@d-robotics.cc
+ * @Date: 2025-12-30 11:24:14
+ * @LastEditors: xiaodong03.zhang xiaodong03.zhang@d-robotics.cc
+ * @LastEditTime: 2026-01-20 16:49:57
+ * @FilePath: /document/docs/source/toolchain_development/overview.md
+ * @Description: 这是默认设置,请设置`customMade`, 打开koroFileHeader查看配置 进行设置: https://github.com/OBKoro1/koro1FileHeader/wiki/%E9%85%8D%E7%BD%AE
+-->
+# Introduction
+
+The X5 algorithm toolchain is an algorithmic solution developed based on the X5 processor, which helps you convert floating-point models into fixed-point models and rapidly deploy self-developed algorithm models on the X5.
+
+Most models trained on GPUs are floating-point models, meaning their parameters are stored in float type. The BPU (Binary Processing Unit) in the X5 processor uses INT8 computation precision (a common standard across industry processors) and can only run fixed-point quantized models. The process of converting a trained floating-point model into a fixed-point model is called quantization. Depending on whether adjustments are made to the parameters after quantization, we classify quantization methods into QAT (Quantization-Aware Training) and PTQ (Post-Training Quantization). The operational differences between these two methods are illustrated in the figure below (left: PTQ, right: QAT):
+
+![qat_ptq_contrast](./image/qat_ptq_contrast.png)
+
+Post-Training Quantization (PTQ) requires only a small set of calibration data to calibrate the pre-trained floating-point model, directly converting the trained FP32 network into a fixed-point network. This process does not require any retraining of the original floating-point model—only a few hyperparameters are adjusted to complete quantization. It is simple and fast, and has been widely adopted in both edge and cloud scenarios. For more details about the PTQ approach, please refer to the [**Post-Training Quantization (PTQ)**](./intermediate/ptq_process.html#ptq) section.
+
+Quantization-Aware Training (QAT) involves retraining the model after quantization. Since fixed-point values cannot be used in backward gradient computation, in practice, fake quantization nodes are inserted before certain operations (OPs) during training to capture the range of data flowing through these OPs. This information is then used during deployment to properly quantize the nodes. We need to iteratively optimize accuracy during training to obtain the best quantization parameters. As this method requires model retraining, it demands higher technical expertise from the operator. For more details about the QAT approach, please refer to the [**Quantization-Aware Training (QAT)**](./expert/quick_start.html#quantization-aware-training) section.
+
+The toolchain consists of PTQ, QAT, and embedded compilation components. The schematic diagram of the toolchain structure is shown below:
+
+![toolchain_framework](./image/toolchain_framework.png)
+
+
+## Usage Notes
+
+This section is intended for developers using the X5 processor and provides important usage notes regarding the X5 algorithm toolchain.
+
+### Floating-Point Model (FP32) Notes
+
+-   Supports quantizing <font color='Red'>Caffe 1.0</font> version Caffe floating-point models and ONNX floating-point models with <font color='Red'>ir_version≤7</font>, <font color='Red'>opset10</font>, or <font color='Red'>opset11</font> into fixed-point models supported by the X5 processor;
+
+-   Floating-point models trained with other frameworks must first be exported into ONNX floating-point models that meet the version requirements specified above before quantization can be performed;
+
+-   Model input dimensions only support <font color='Red'>fixed 4D</font> inputs in NCHW or NHWC format, e.g., 1x3x224x224 or 1x224x224x3; dynamic dimensions and non-4D inputs are not supported;
+
+-   Floating-point models should not contain <font color='Red'>post-processing operators</font>, such as NMS computation.
+
+### Model Operator List Description
+
+-   Currently, all Caffe and ONNX operators supported by the X5 processor are listed. Other operators not listed are <font color='Red'>not supported</font> due to <font color='Red'>hardware limitations of the X5 processor's BPU</font>. For the detailed list of supported operators, please refer to the [**Model Operator Support List**](./intermediate/supported_op_list) section.

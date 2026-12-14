@@ -1,0 +1,385 @@
+# X5 eFuse Introduction
+
+**The following introduction regarding writing secure bank13-20 and bit0 of non-secure bank10 to enable secure boot applies only to chips signed with  D-Robotics' key for BL2. For chips signed with customer keys ([X5 Customer Root RSA Key Hash Programming and Usage](../efuse/cus_key_hash_update.html)), the corresponding sections can be ignored.**
+
+## Overview
+eFuse (electronic fuse) is a programmable non-volatile storage technology widely used in various hardware platforms such as microcontrollers (MCUs), processors, embedded devices, and SoCs (System-on-Chip). eFuse is programmed electronically and can store and protect sensitive information, featuring the characteristic of being irreversible once programmed.
+
+eFuse is typically used to store critical information such as device security keys, configuration parameters, device identifiers, calibration data, etc.
+
+## X5 eFuse Features
+
+X5 eFuse is divided into secure bank and non-secure bank. Each region has 32 banks, with each bank being 32 bits, meaning each region has 128 bytes. The layout is as follows:
+
+![efuse_banks](./_static/_images/efuse_banks_EN.png)
+
+**Supported Features:**
+
+- By default, all eFuse bits are 0. They can be written from 0 to 1, but cannot be changed from 1 back to 0 (a hardware characteristic of eFuse).
+
+- User-programmable regions:
+
+| Region     | Bank       | Purpose                                 | Notes                                                                                     |
+|------------|------------|------------------------------------------|-------------------------------------------------------------------------------------------|
+| secure     | 13 - 20    | Public key hash corresponding to file `bl2_rot_prikey.pem` | **When using customer keys to sign BL2, these banks are freely definable by the customer </br>For security reasons, once data in these banks is written to a non-zero value, they cannot be rewritten regardless of lock status** |
+| secure     | 25 - 28    | User's user root AES key                 |                                                                                           |
+| non-secure | 10         | Configuration to enable secure boot and disable JTAG | **When using customer keys to sign BL2, bit0 is freely definable by the customer**         |
+| non-secure | 11 - 13    | User-defined data                        | **If not locked, bits in these banks that have not been updated to 1 can still be updated** |
+
+- Special bank descriptions:
+  - In both secure and non-secure regions, each bit in bank0 indicates whether the corresponding bank is locked: 1 means locked, 0 means not locked.
+  - Non-secure bank10 is used to configure secure boot and JTAG enable/disable, defined as follows:
+
+| Bit   | Function Description           | Definition                                           | Default Value |
+|-------|--------------------------------|------------------------------------------------------|---------------|
+| bit0  | enable secure boot             | 0: secure boot disabled </br>1: secure boot enabled | 0             |
+| bit1  | disable debug port             | 0: JTAG enabled </br>1: JTAG disabled               | 0             |
+
+**eFuse programming (read/write) can be performed in the following three stages:**
+- [BL2 Stage](#bl2-update-efuse)
+- [U-Boot Stage](#uboot-update-efuse)
+- [Kernel Stage](#kernel-update-efuse)
+
+<span id="bl2-update-efuse"/> </span>
+
+# BL2 eFuse Programming
+
+## eFuse Configuration File
+eFuse configuration information is located in the BL2 CFG file at the path: `device/horizon/x5/board_cfg/soc/bl2_cfg/bl2_cfg.json`.
+
+The content is as follows:
+
+```JSON
+{
+    "bl2_cfg": {
+        ...
+      },
+      "efuse_cfg": {
+        "bypass": 1,
+        "secure_boot": "false",
+        "debug_disable": "false",
+        "burn_user_rot_key": "false",
+        ...
+      },
+	   "nonsecure_bank": {
+            "bank11":["0x0"],
+            "bank12":["0x0"],
+            "bank13":["0x0"]
+        },
+}
+```
+
+Parameter Description:
+
+- `bypass`: Whether BL2 programs eFuse
+  - 1: Indicates bypass
+  - 0: Indicates BL2 will program eFuse
+- `secure_boot`: Whether to enable secure boot, corresponding to bit0 of non-secure bank10 in eFuse
+  - false: Secure boot disabled
+  - true: Secure boot enabled; this will write the U-Boot public key hash into secure region bank13~20 of eFuse
+- `debug_disable`: Whether to disable debug port, corresponding to bit1 of non-secure bank10 in eFuse
+  - false: Debug port enabled
+  - true: Debug port disabled
+- `burn_user_rot_key`: Whether to program the user root AES key. The corresponding key file is located at `device/horizon/x5/board_cfg/soc/bl2_cfg/user_root.key`, and must be in little-endian format.
+- `nonsecure_bank`: Values to be programmed into non-secure bank11/12/13
+
+**Note:**
+- After eFuse programming, the corresponding banks will all be locked.
+- The BL2 CFG is packaged into the image. If programming the user root AES key, directly saving the key to external storage (e.g., eMMC) is insecure. It is recommended to use one of the following methods:
+  - Update the key via API calls under Linux.
+  - Download miniboot via UART/USB to update the key, located at `out/product/uart_usb`, and properly secure this folder.
+
+## eFuse Power Control and Programming Status
+
+### eFuse Programming Status
+BL2 can use a GPIO to indicate success or failure of eFuse programming. For example, driving the GPIO high on successful programming, and keeping it low on failure. An external LED can be connected in hardware to visually indicate eFuse programming status.
+
+Using `device/horizon/x5/board_cfg/soc/bl2_cfg/bl2_cfg.json` as an example, configure via `efuse_cfg`:
+
+```JSON
+{
+    "bl2_cfg": {
+        ...
+      },
+      "efuse_cfg": {
+        "bypass": 1,
+        "secure_boot": "false",
+        "debug_disable": "false",
+        "burn_user_rot_key": "false",
+        "status_gpio" : {
+            "gpio_sub": "none",
+            "gpio_group": 0,
+            "gpio_num": 0
+        },
+        "delay_before_efuse": 0,
+        "delay_after_efuse": 0
+      },
+        ...
+}
+```
+
+- `status_gpio` field indicates the GPIO used to signal eFuse programming status, with configurable parameters:
+  - `gpio_sub`: Subsystem where the GPIO resides, including `aon`, `hsio`, `lsio`, `dsp`
+  - `gpio_group`: GPIO group number
+  - `gpio_num`: GPIO number
+  - `polarity`: Optional parameter indicating default GPIO level: `default_low` for low by default, `default_high` for high by default. If omitted, defaults to `default_low`.
+
+- `delay_before_efuse`: Delay time (in ms) between operating the `power_gpio` and actual eFuse programming, ensuring eFuse power is stable before programming.
+  - When configured as 0, the default delay is 1 second.
+  - This delay only takes effect during actual eFuse programming. For example, during the first boot after production firmware programming, BL2 will program eFuse and the delay applies. Subsequent boots do not reprogram eFuse, so the delay becomes ineffective.
+
+- `delay_after_efuse`: Behavior after programming completes, defined as follows:
+
+| delay_after_efuse | Behavior after programming completed                     |
+|-------------------|----------------------------------------------------------|
+| 0                 | Code continues on success, stops on failure              |
+| -1                | Code stops regardless of success or failure              |
+| Positive value    | Stop on failure, delay on success (in ms)                |
+| Negative value (excluding -1) | Delay on both success and failure (in ms)             |
+
+### eFuse Power Control
+In hardware design, eFuse power is off by default and only powered during programming. BL2 will operate a GPIO (e.g., drive high) before programming eFuse to notify external circuitry to power up eFuse, and operate it again (e.g., drive low) after programming to signal completion and power down eFuse.
+
+**Note: X5 uses `aon gpio0_7` by default to control eFuse power. If another GPIO is used, a special field `power_gpio` must be added to describe this.**
+
+As shown below, usage is similar to the `status_gpio` field:
+```JSON
+{
+    "bl2_cfg": {
+        ...
+      },
+      "efuse_cfg": {
+        ...
+        "power_gpio" : {
+            "gpio_sub": "none",
+            "gpio_group": 0,
+            "gpio_num": 0
+        },
+        ...
+      },
+        ...
+}
+```
+
+### Usage Example
+Example: Using `aon gpio0_7` as power GPIO and `hsio1_1` as status GPIO, both defaulting to low. Final states are as follows:
+
+| power GPIO       | status  | Description                                  |
+|------------------|---------|----------------------------------------------|
+| First high then low | High  | Programming succeeded                         |
+| First high then low | Low   | Programming failed                            |
+| Never driven high    | x     | Did not enter eFuse programming flow (e.g., power-up failed) |
+
+<span id="uboot-update-efuse"/> </span>
+
+# U-Boot Read/Write eFuse
+
+U-Boot supports eFuse read/write commands: `dump`, `read`, and `write`.
+
+## Read eFuse
+
+Command to read eFuse information in U-Boot: `efuse dump`
+
+This command reads socid, public key hash, and values from non-secure regions.
+
+![efuse_dump](./_static/_images/efuse_dump.jpg)
+
+### Read Specific eFuse Bank Value
+Command format: `efuse read [type] [bank_index]`
+Parameters:
+- `type`: `secure` for secure region, `nonsecure` for non-secure region
+- `bank_index`: Index of the bank to read, in hexadecimal
+
+**Note: Readable Regions**
+- Secure region: bank0, bank13~bank20
+- Non-secure region: all banks
+
+After execution, returns the value of the bank and its lock status:
+```
+Hobot>efuse read nonsecure 0xc
+value:0xabcdef12
+lock:true
+
+Hobot>efuse read secure 0x13
+value:0xed3137
+lock:true
+```
+
+## Write eFuse
+Command to write to eFuse bank: 
+```
+efuse write [type] [bank_index] [bank_value] [lock_status]
+```
+- `type`: `secure` for secure region, `nonsecure` for non-secure region
+- `bank_index`: Index of the bank to write, in hexadecimal
+- `bank_value`: Value to write, in hexadecimal
+- `lock_status`: Whether to lock after programming: `lock` or `unlock`
+
+**Note: Writable Regions**
+- Secure region: bank13~bank20, bank25~bank28
+- Non-secure region: bank10/11/12/13
+
+**Example: Write 0x1eff5f0d to secure region bank20**
+```
+Hobot>efuse write secure 0x14 0x1eff5f0d lock
+write SECURE bank:0x14 success
+```
+
+## Notes
+- After executing `efuse write`, correct data can only be read after reboot.
+- eFuse power is off by default, controlled via `aon gpio0_7`. In the `efuse write` command, the control sequence is:
+  1. Drive `aon gpio0_7` high to power up eFuse
+  2. Wait 1 second for eFuse power to stabilize before programming
+  3. After programming, drive GPIO low to power down
+
+**Example: Program user root AES key into secure bank25 - 28**
+
+The key file is located at `device/horizon/x5/board_cfg/soc/bl2_cfg/user_root.key`, in little-endian format.
+
+```
+$ hexdump user_root.key -C
+00000000  78 56 34 12 89 67 45 23  9a 78 56 34 ab 89 67 45  |xV4..gE#.xV4..gE|
+00000010
+```
+
+Given the above user root AES key content, the corresponding programming is:
+```
+secure bank[25]=0x12345678
+
+secure bank[26]=0x23456789
+
+secure bank[27]=0x3456789a
+
+secure bank[28]=0x456789ab
+```
+
+<span id="kernel-update-efuse"/> </span>
+
+# Linux Read/Write eFuse
+
+Linux provides interfaces for reading and writing eFuse. The dynamic library is `libefuse.so`, and the header file is `drobot_efuse.h`.
+
+## API Reference
+- [drobot_efuse_read](#drobot_efuse_read): Read eFuse interface
+- [drobot_efuse_write](#drobot_efuse_write): Write eFuse interface
+
+## Data Structures
+<span id="efuse_type"/> </span>
+
+### efuse_type
+
+enum efuse_type represents the type of eFuse.
+
+| Name             | Meaning                  |
+| :--------------- | :----------------------- |
+| EFUSE_SECURE     | Secure region            |
+| EFUSE_NONSECURE  | Non-secure region        |
+
+<span id="efuse_info"/> </span>
+
+### efuse_info
+
+struct efuse_info describes information about a specific eFuse bank.
+
+| Name      | Type            | Min Value | Max Value | Default | Meaning                     |
+| :-------- | :-------------- | :-------- | :-------- | :------ | :-------------------------- |
+| type      | [efuse_type](#efuse_type) | -         | -         | -       | Type of eFuse               |
+| bank      | uint32_t        | -         | -         | -       | Index of the bank           |
+| value     | uint32_t        | -         | -         | -       | Value of the bank           |
+| lock      | bool            | -         | -         | -       | Whether the bank is locked  |
+
+## Interface Descriptions
+
+<span id="drobot_efuse_read"/> </span>
+
+### drobot_efuse_read
+#### 【Function Declaration】
+```C
+int drobot_efuse_read(struct efuse_info *efuse);
+```
+#### 【Function Description】
+Reads the value of a specific eFuse bank.
+#### 【Parameter Description】
+- [IN] struct efuse_info *efuse: Pointer to the efuse bank attribute structure to be read; the structure is [efuse_info](#efuse_info)
+#### 【Return Value】
+- Success: returns 0
+- Failure: returns negative value
+
+<span id="drobot_efuse_write"/> </span>
+
+### drobot_efuse_write
+#### 【Function Declaration】
+```C
+int drobot_efuse_write(struct efuse_info *efuse);
+```
+#### 【Function Description】
+Writes a value to a specific eFuse bank.
+#### 【Parameter Description】
+- [IN] struct efuse_info *efuse: Pointer to the efuse bank attribute structure to be written; the structure is [efuse_info](#efuse_info)
+#### 【Return Value】
+- Success: returns 0
+- Failure: returns negative value
+
+**Example: Program user root AES key into secure bank25 - 28**
+
+Program user root AES key; the corresponding key file is located at `device/horizon/x5/board_cfg/soc/bl2_cfg/user_root.key`, in little-endian format.
+
+```
+$ hexdump user_root.key -C
+00000000  78 56 34 12 89 67 45 23  9a 78 56 34 ab 89 67 45  |xV4..gE#.xV4..gE|
+00000010
+```
+
+With the above user root AES key content, the corresponding programming is:
+```
+secure bank[25]=0x12345678
+
+secure bank[26]=0x23456789
+
+secure bank[27]=0x3456789a
+
+secure bank[28]=0x456789ab
+```
+
+# Notes
+
+## Procedure for Enabling Secure Boot
+
+**This applies only to chips programmed with  D-Robotics' key. Skip if using customer keys.**
+
+Bit0 of non-secure bank10 enables secure boot. Once enabled, each stage of the boot process will verify the image signatures. If the public key hash (i.e., secure region bank13~20) has not been programmed, verification will fail. Therefore, the public key hash must be programmed before enabling secure boot.
+- The public key hash data is stored in the BSP path: `out/deploy/uboot/pubkey-hash.txt`, and can be programmed into secure region bank13~20 during the U-Boot stage.
+
+## Forcibly Enabling Debug Port
+Bit1 of non-secure bank10 disables the debug port. If the debug port is disabled via eFuse programming but still needs to be re-enabled, it can be done through the socid whitelist mechanism in the BL2 CFG.
+
+**Note: Up to 100 socid whitelist entries are supported.**
+
+- Obtain socid using the following command:
+```
+hrut_socuid
+```
+
+- Fill the socid into the BL2 CFG file:
+```
+{
+    "bl2_cfg": {
+      "feature": {
+        ...
+      },
+      "efuse_cfg": {
+        .....
+      },
+      "socid":["0x12345678123456781234567812345678","0x0", "0x0", "0x0", "0x0","0x0", "0x0", "0x0", "0x0", "0x0",
+      "0x0","0x0", "0x0", "0x0", "0x0","0x0", "0x0", "0x0", "0x0", "0x0",
+      "0x0","0x0", "0x0", "0x0", "0x0","0x0", "0x0", "0x0", "0x0", "0x0",
+      "0x0","0x0", "0x0", "0x0", "0x0","0x0", "0x0", "0x0", "0x0", "0x0",
+      "0x0","0x0", "0x0", "0x0", "0x0","0x0", "0x0", "0x0", "0x0", "0x0",
+      "0x0","0x0", "0x0", "0x0", "0x0","0x0", "0x0", "0x0", "0x0", "0x0",
+      "0x0","0x0", "0x0", "0x0", "0x0","0x0", "0x0", "0x0", "0x0", "0x0",
+      "0x0","0x0", "0x0", "0x0", "0x0","0x0", "0x0", "0x0", "0x0", "0x0",
+      "0x0","0x0", "0x0", "0x0", "0x0","0x0", "0x0", "0x0", "0x0", "0x0"]
+    }
+}
+```
+After recompiling and reprogramming the image, the debug port will be enabled.

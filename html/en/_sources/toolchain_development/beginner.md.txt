@@ -1,0 +1,228 @@
+# Getting Started Guide
+
+
+## Overview
+
+This guide introduces the usage workflow of the Post-Training Quantization (PTQ) method in the algorithm toolchain. If you are a first-time user of the algorithm toolchain, it is recommended to follow the steps outlined in this guide. After completing the content in this beginner guide, you may proceed to the [**Quick Start**](./beginner.html#span-id-model-convert-faststart-quick-start) section to perform model conversion and on-board execution for your private models.  
+For more information about the algorithm toolchain, please refer to the [**Advanced Guide**](./intermediate/index) section.
+
+
+## <span id="env_install"/>Environment Setup
+
+This section mainly describes the necessary environment preparations before using the algorithm toolchain.
+
+
+### Hardware Requirements
+
+To use the algorithm toolchain smoothly, we recommend your development machine meets the following requirements:
+
+  | Hardware/OS | Requirements |
+  |-------------|--------------|
+  | CPU         | Intel I3 or equivalent E3/E5 processors |
+  | Memory      | 16GB or higher |
+  | GPU (Optional) | CUDA 11.6, driver version Linux: >= 510.39.01*<br/>Supported GPUs include but are not limited to:<br/>1) GeForce RTX 3090<br/>2) GeForce RTX 2080 Ti<br/>3) NVIDIA TITAN V<br/>4) Tesla V100S-PCIE-32GB <br/>5) A100 |
+  | OS          | Ubuntu 20.04 |
+
+
+### Development Machine Deployment
+
+**Note:** Before performing model conversion, ensure that ``Anaconda3`` supporting Python 3.10.x has been installed on your development machine running Ubuntu or CentOS.
+
+- 1. Run the following commands on the development machine to download the model conversion package:
+```bash
+wget -c ftp://oeftp@sdk.d-robotics.cc/oe_v1.2.8/install_env.sh --ftp-password=Oeftp~123$%
+wget -c ftp://oeftp@sdk.d-robotics.cc/oe_v1.2.8/manual_deployment_package.tar.gz --ftp-password=Oeftp~123$%
+wget -c ftp://oeftp@sdk.d-robotics.cc/model_convert_sample/yolov5s_v2.0.tar.gz --ftp-password=Oeftp~123$%
+wget -c ftp://oeftp@sdk.d-robotics.cc/torch_env/torch_package.tar.xz --ftp-password=Oeftp~123$%
+```
+
+**Tips:**
+>1. To obtain more public model conversion examples, run: ``wget -c ftp://oeftp@sdk.d-robotics.cc/model_convert_sample/horizon_model_convert_sample.tar.xz --ftp-password=Oeftp~123$%``.
+>2. A Docker image supporting model conversion is also provided. For Docker setup, please refer to the [**Advanced Guide - Using Docker Environment**](./intermediate/environment_config.html#using-docker-environment) section.
+
+- 2. Create the model conversion environment:
+```bash
+// oe_env is the environment name, which can be customized
+
+conda create -n oe_env python=3.10 -y
+```
+
+- 3. Activate the model conversion environment:
+```bash
+// oe_env is the Python environment name created above. The conda command may vary across operating systems. Choose one of the following commands that successfully activates the conda environment.
+
+source activate oe_env or conda activate oe_env
+```
+
+- 4. Extract the model conversion environment and example model packages, then install required dependencies:
+```bash
+sh install_env.sh
+```
+
+After successful installation, verify the setup by running `hb_mapper --help`. If the following output appears, the environment has been successfully installed:
+```bash
+hb_mapper --help
+Usage: hb_mapper [OPTIONS] COMMAND [ARGS]...
+
+hb_mapper is an offline model transform tool provided by horizon.
+
+Options:
+--version   Show the version and exit.
+-h, --help  Show this message and exit.
+
+Commands:
+checker    check whether the model meet the requirements.
+infer      inference and dump output feature as float vector.
+makertbin  transform caffe model to quantization model, generate runtime...
+```
+
+**Tips:**
+>Before performing model conversion, always enter the environment using ``source activate oe_env`` or ``conda activate oe_env``.
+>The total size of the algorithm toolchain installation package is approximately ``200MB``. The download and installation time, which depends on network speed, usually takes around 30 minutes. Please wait patiently for completion.
+
+
+## <span id="model_convert_faststart"/>Quick Start
+
+This section introduces the basic usage flow of the PTQ solution in the algorithm toolchain, enabling you to get started quickly. We use the **X5** development board running the yolov5s model as an example for demonstration. For more detailed information about the PTQ solution, please refer to the [**Advanced Guide - PTQ Principles and Step-by-Step Guide**](/toolchain_development/intermediate/ptq_process) section.
+
+
+### Development Environment Preparation
+
+If the development environment is not yet set up, please refer to the [**Environment Setup**](./beginner.html#span-id-env-install-environment-setup) section for instructions.
+
+### Model Preparation
+
+Once the development environment is ready, enter the model conversion environment using the command: ``source activate oe_env`` or ``conda activate oe_env``.
+
+Run the following command to check if the yolov5s floating-point model exists:
+
+```bash
+ls -l yolov5s_v2.0/04_detection/03_yolov5s/mapper
+```
+
+After execution, if the following log appears, the model preparation is complete:
+
+```bash
+-rwxrwxr-x 1 10488 10501      645 Mar  9  2023 01_check.sh
+-rwxrwxr-x 1 10488 10501      661 Mar  9  2023 02_preprocess.sh
+-rwxrwxr-x 1 10488 10501      603 Mar  9  2023 03_build.sh
+-rwxrwxr-x 1 10488 10501    13039 Mar  9  2023 postprocess.py
+-rwxrwxr-x 1 10488 10501     3133 Mar  9  2023 preprocess.py
+-rwxrwxr-x 1 10488 10501     2752 Mar  9  2023 README.cn.md
+-rwxrwxr-x 1 10488 10501    10773 Mar 28 20:13 yolov5s_config.yaml
+-rwxr-xr-x 1 10488 10501 29999538 Mar  9  2023 YOLOv5s.onnx
+```
+
+If the above log does not appear, please refer to the [**Environment Setup**](#span-id-env-install-environment-setup) section to download the model example package.
+
+### Model Verification
+
+After the floating-point model is ready, follow the steps below to verify the model and ensure it meets the constraints supported by the X3 processor.
+
+-   Enter the directory of the yolov5s model conversion example
+
+```bash
+cd yolov5s_v2.0/04_detection/03_yolov5s/mapper
+```
+
+-   Model checking
+
+```bash
+# Check model structure and operator support, and display hardware allocation for each operator (BPU/CPU)
+bash 01_check.sh
+```
+
+After execution, if the following log appears, the model verification is successful:
+
+```bash
+2024-03-28 20:24:43,193 INFO End to Horizon NN Model Convert.
+2024-03-28 20:24:43,205 INFO ONNX model output num : 3
+2024-03-28 20:24:43,220 INFO End model checking....
+```
+
+### Model Conversion
+
+After successful model checking, proceed with model conversion as follows.
+
+-   Perform calibration data preprocessing
+
+```bash
+bash 02_preprocess.sh
+```
+
+After execution, if the following log appears without any errors, the data preprocessing is successful:
+
+```bash
+write:./calibration_data_rgb_f32/COCO_val2014_000000181677.rgb
+write:./calibration_data_rgb_f32/COCO_val2014_000000181714.rgb
+write:./calibration_data_rgb_f32/COCO_val2014_000000181739.rgb
+```
+
+-   Model conversion
+
+```bash
+# The configuration file required for conversion, yolov5s_config.yaml, is already located in the same directory as the 03_build.sh script.
+bash 03_build.sh
+```
+
+After execution, if the following log appears without any errors, the model conversion is successful:
+
+```bash
+2024-03-28 20:31:13,228 INFO Convert to runtime bin file successfully!
+2024-03-28 20:31:13,228 INFO End Model Convert
+```
+
+After model conversion, the model files and static performance evaluation files will be saved in the ``model_output`` folder:
+
+-   torch-jit-export_subgraph_0.html        # Static performance evaluation file (better readability)
+-   torch-jit-export_subgraph_0.json        # Static performance evaluation file
+-   yolov5s_672x672_nv12.bin     # Model for loading and running on the processor
+-   yolov5s_672x672_nv12_calibrated_model.onnx      # Intermediate model file, usable for subsequent accuracy verification
+-   yolov5s_672x672_nv12_optimized_float_model.onnx # Intermediate model file, usable for subsequent accuracy verification
+-   yolov5s_672x672_nv12_original_float_model.onnx # Intermediate model file, usable for subsequent accuracy verification
+-   yolov5s_672x672_nv12_quantized_model.onnx # Intermediate model file, usable for subsequent accuracy verification
+
+
+### On-Board Model Execution
+
+**Note:** Before running the model on the board, ensure that the on-board environment has been deployed according to the [**System Installation**](../quick_start/update_system_firmware.html#span-id-system-update-system-image-flashing) section.
+
+Please refer to the [**sunrise_camera User Guide**](../samples/sunrise_camera_user_guide.html#sunrise-camera-user-instructions) document to copy the ``sunrise_camera_vxxx.tar.gz`` package to the development board and extract it. Replace the fixed-point model ``yolov5s_672x672_nv12.bin`` into the `model_zoom` directory of sunrise_camera, then run the following command:
+
+```bash
+sh ./start_app.sh
+```
+
+Upon successful execution, detection results will be displayed. Refer to the [**sunrise_camera User Guide - Web Client Instructions**](../samples/sunrise_camera_user_guide.html#web-client-usage-instructions) document: in the web interface, set **Algorithm Model (model):** to ``yolov5s``, click **Submit** to save, and the actual performance of the yolov5s model will be displayed.
+
+For more information about model inference API usage, please refer to the [**Model Inference API Usage Guide**](./intermediate/dnn_api.html#span-id-dnn-api-model-inference-interface-description) section.
+
+<!-- ### Public Model Performance and Accuracy Metrics
+
+The table below provides performance and accuracy metrics for typical deep neural network models running on the ``X5`` development board. -->
+<!--
+![model_accuracy](./image/beginner/model_accuracy.png)
+
+**Note**:
+
+1. All data in the table are measured results on the X3 development board. Test models are from the [horizon_model_convert_sample](./beginner) model example package;
+
+2. For BPU/CPU heterogeneous models in the example package, the per-frame latency mainly consists of the following modules: input quantization CPU node, model BPU operators, model CPU operators, output dequantization CPU node, and CPU post-processing. Specifically:
+
+    a. Input quantization CPU node: performs float32 to int8 input quantization, present only in models using featuremap input. Quantization time is proportional to input shape size.
+
+    b. Model CPU operators:
+
+        ⅰ. Detection models contain no CPU operators.
+
+        ⅱ. Softmax and Reshape at the tail of classification models are CPU operators.
+
+        ⅲ. Argmax at the tail of segmentation model DeepLabV3+ is a CPU operator.
+
+    c. Output dequantization CPU node: performs int8 to float32 output dequantization. Dequantization time is proportional to output shape size.
+
+    d. Currently, quantization/dequantization nodes can be manually removed from the model and integrated into pre/post-processing code by users to reduce redundant data traversal. For example, removing the dequantization node and integrating it into post-processing increased EfficientDet inference performance from 66 FPS to 100 FPS.
+
+    e. Post-processing in current example models has not been specifically optimized. You may apply optimization techniques such as approximate efficient implementations for code-level acceleration based on actual needs.
+
+3. In practical applications, BPU and CPU can run concurrently, improving overall inference speed. -->

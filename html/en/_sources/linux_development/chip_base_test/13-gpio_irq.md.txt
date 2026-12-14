@@ -1,0 +1,185 @@
+# GPIO IRQ Test <span id="gpio-irq"/>
+
+## Test Principle
+
+The GPIO IRQ (interrupt) function allows the system to immediately trigger an interrupt handler when the state of a GPIO pin changes (e.g., level transition), enabling rapid response to external events. Typical application scenarios include:
+
+- Button input detection.
+- External signal triggering (e.g., rising/falling edge).
+- Peripheral status feedback detection (e.g., sensor triggers).
+
+## Test Preparation
+
+1. Confirm Hardware Connection
+
+   - Refer to the schematic to locate the GPIO pin, as highlighted in the yellow box in the figure below:
+
+   ![image-20240313201614942](./_static/_images/11-gpio_irq/gpio_irq.png)
+
+2. Device Tree Configuration
+
+   - Add the `gpio_keys_hobot` node in the device tree and configure its properties:
+
+   ```sh
+	/dts-v1/;
+	#include "x5.dtsi"
+	#include "x5-memory.dtsi"
+	#include "pinmux-func.dtsi"
+	#include "pinmux-gpio.dtsi"
+	#include <dt-bindings/input/linux-event-codes.h>
+	#include <autoconf.h>
+	/ {
+		#address-cells = <2>;
+		#size-cells = <2>;
+
+		gpio-keys {
+			compatible = "gpio-keys";
+			autorepeat;
+			pinctrl-names = "default";
+			pinctrl-0 = <&aon_gpio_2>;
+
+			key-power {
+				debounce-interval = <100>;
+				gpios = <&aon_gpio_porta 2 GPIO_ACTIVE_LOW>;
+				label = "GPIO Key Power";
+				linux,code = <KEY_WAKEUP>;
+				wakeup-source;
+			};
+		};
+
+		gpio_keys_hobot {
+			compatible = "hobot,gpio_key";
+			debounce-interval = <200>;
+			gpios = <&ls_gpio0_porta 12 GPIO_ACTIVE_LOW>;
+			pinctrl-names = "default";
+		};
+
+		gua_audio_rpc_wrapper:audio-rpc-wrapper {
+			compatible = "gua,audio-rpc-wrapper";
+			rpmsg-enable;
+			status = "okay";
+		};
+   ```
+
+3. Debugging Tools Preparation
+
+   - `cat /proc/interrupts`: View the number of interrupt triggers;
+   - `dmesg`: Check driver logs and GPIO level changes;
+   - Dupont wires: Used to short the GPIO pin to GND for interrupt triggering tests.
+
+## Test Method
+
+### Load the Driver
+
+Upload the compiled `gpio_key_drv.ko` to the board's `/userdata` directory. This module is used to test GPIO IRQ functionality. For detailed usage, refer to the IRQ usage section in the document: [GPIO Debug Guide](../driver_develop_guide/10-GPIO_Debug_Guide_zh_CN.html#span-id-gpio-irq-use-using-gpio-irq-functionality).
+
+Load the module with the following command:
+
+```sh
+root@buildroot:/userdata/gpio_irq_test# insmod gpio_key_drv.ko
+```
+
+Expected normal output:
+
+```sh
+[64581.388130] gpio_key_init: init
+[64581.391774] gpio_key_probe: probe start
+```
+
+Verify that the module has been loaded:
+
+```sh
+lsmod
+```
+
+The output should include:
+
+```sh
+gpio_key_drv           16384  0
+```
+
+### Test with the Driver
+
+Use a Dupont wire to connect the target GPIO pin to GND and observe the interrupt triggering.
+
+Check whether the interrupt count changes:
+
+```sh
+watch -n 1 "cat /proc/interrupts | grep gpio_keys_hobot"
+```
+
+Example output:
+
+```sh
+Every 1.0s: cat /proc/interrupts | grep gpio_keys_hobot                                                                                                                                                                                                    buildroot: Thu Jan  1 18:34:38 1970
+
+ 77:        528          0          0          0          0          0          0          0  gpio-dwapb  12 Edge      gpio_keys_hobot
+```
+
+Check the level change logs:
+
+```sh
+dmesg | tail
+```
+
+Example output:
+
+```sh
+[  217.715873] gpio_key: IRQ GPIO 391 value=0
+[  218.152797] gpio_key: IRQ GPIO 391 value=1
+```
+
+## Test Metrics
+
+After the driver is installed, monitor the GPIO interrupt triggering via `/proc/interrupts` and `dmesg` logs, ensuring the following requirements are met:
+
+- The driver runs stably for 48 hours without kernel crashes, deadlocks, or system reboots.
+- The interrupt count for the relevant entry in `/proc/interrupts` increases normally;
+- `dmesg` prints real-time logs of GPIO level changes;
+- No abnormal keywords such as `fail`, `error`, or `timeout` appear in the logs:
+
+  ```sh
+  dmesg | grep -iE 'error|fail|timeout'
+  ```
+
+## Test Results
+
+- Check for abnormal keywords:
+
+```sh
+dmesg | grep -iE 'error|fail|timeout'
+```
+
+Empty output indicates normal operation with no errors.
+
+- Check interrupt count:
+
+```sh
+cat /proc/interrupts | grep gpio_keys_hobot
+```
+
+Example output:
+
+```sh
+ 77:       28          0          0          0          0          0          0          0  gpio-dwapb  12 Edge      gpio_keys_hobot
+```
+
+The increasing count on interrupt number 77 indicates normal interrupt response.
+
+- Check GPIO level changes:
+
+```sh
+dmesg | tail
+```
+
+Partial output:
+
+```sh
+[  217.715873] gpio_key: IRQ GPIO 391 value=0
+[  218.152797] gpio_key: IRQ GPIO 391 value=1
+[  219.355553] gpio_key: IRQ GPIO 391 value=0
+[  220.439865] gpio_key: IRQ GPIO 391 value=1
+...
+```
+
+The continuous logging of level changes indicates timely and accurate interrupt triggering and response.

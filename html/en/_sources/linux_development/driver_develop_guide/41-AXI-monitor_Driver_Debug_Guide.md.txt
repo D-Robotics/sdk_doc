@@ -1,0 +1,96 @@
+# AXI-Monitor Debug Guide  
+## Overview  
+
+AXI-Monitor is a performance monitoring module based on the AMBA AXI (Advanced eXtensible Interface) bus protocol. It is primarily used to monitor the DDR bandwidth of read and write operations by various modules on the system bus, providing data support for system optimization.
+
+![AXI-Monitor Framework](_static/_images/41-AXI-monitor_Driver_Debug_Guide/AXI_performance_monitor.png)
+
+- NOC (Network-on-Chip): Interconnects multiple processing units (such as CPU, GPU, DDR controller, etc.) through a high-speed, low-latency network to enable parallel communication.
+  - `DDR NOC`: Connected respectively to `CPU NOC`, `BPU NOC`, `GPU NOC`, `VIN NOC`, and `Codec NOC`, enabling DDR read and write operations for each module.
+  - `VIN NOC`: Connects multiple modules including the Camera subsystem and Display subsystem.
+  - `GPU NOC`: Connects multiple modules including 2D GPU and 3D GPU.
+  - `Codec NOC`: Connects multiple modules including VPU and JPU.
+- DDR contains the following modules:
+  - `AXI-Monitor`: Monitors DDR read and write bandwidth across all NOC ports. It independently tracks bandwidth for each port without affecting DDR access operations.
+  - `MPU` (Memory Protection Unit): Protects system memory regions and provides access privilege control.
+  - `DDR Controller`: The core module responsible for communication with DDR memory. Its main functions include managing memory access, read/write operations, timing control, and memory initialization.
+  - `DDR PHY`: The interface between the DDR controller and physical memory, responsible for converting digital signals (from the DDR Controller) into signals suitable for transmission over the physical layer (e.g., electrical signals).
+
+### Typical Applications
+- Scenario 1: System Bandwidth Optimization
+  - Description: When multiple modules run in parallel, the frame rate of certain modules may fall short of expectations. It is necessary to determine whether this is caused by DDR bandwidth bottlenecks.
+  - Solution: AXI-Monitor enables real-time monitoring of DDR bandwidth usage by each module and the entire system, allowing targeted optimization.
+
+- Scenario 2: System Module Operation Monitoring
+  - Description: After application development, long-term monitoring is required to verify whether the program runs normally.
+  - Solution: Use AXI-Monitor to obtain DDR bandwidth usage of each module, inferring whether any module exhibits abnormal bandwidth spikes or stops reading/writing.
+
+### Functional Principle
+The AXI-Monitor hardware module monitors AXI bus performance and integrates a Time Counter and Event Counters, which work together to collect data transmission statistics.
+- Time Counter
+  - Main Function: Measures the total duration of the sampling window and controls the start/stop of event counters.
+  - Operation Mechanism:
+    - When the time counter is started/stopped via software, all enabled event counters begin/stop synchronously.
+    - Once started, the time counter runs continuously until overflow occurs or it is stopped by software.
+- Event Counter
+  - Main Function: Independently counts read/write transfer events for each AXI port and records the amount of DDR data read/written.
+  - Measurement Granularity:
+    - Read Event Count: Measures the volume of read data transferred over the AXI bus.
+    - Write Event Count: Measures the volume of write data transferred over the AXI bus.
+
+The time counter and event counters work together to measure the total data transfer volume over a specified period.
+
+## Function Usage
+
+### Parameter Description
+After logging into the device, execute `hrut_ddr -h`:
+```sh
+root@buildroot:~# hrut_ddr -h
+DDR MONITOR HELP INFORMATION
+>>> -t/--type   sample type: cpu,bpu,vin,codec,gpu,sum,all
+>>> -p/--period sample period: [1-1000] ms
+>>> -r/--raw    print raw data
+```
+
+Explanation of parameters:
+1. `-t`: Specifies the port type; supported values are cpu, bpu, vin, codec, gpu, sum, all.
+2. `-p`: Specifies the sampling period. Default value is 10ms if not set. Range: [1,1000] ms.
+3. `-r`: Outputs raw data.
+
+### Log Description
+1. Run a program that activates all modules, such as `sunrise_camera`. Refer to [sunrise_camera](../../samples/sunrise_camera_user_guide.html).
+2. Execute `hrut_ddr` to view bandwidth usage of each module:
+	```shell
+	root@buildroot:~# hrut_ddr -t all -p 1000
+	port_type:ALL
+	DDR type is
+	Set sample period:1000ms, 1 samples per seconds
+
+	Time 6690.524s
+	MB/S   P0:CPU   P1:BPU  P2:VIN  P3:CODEC  P4:GPU      SUM
+	Read :   1724     1533     1482      956      165     5860
+	Write:    829     1553     1712      359      116     4569
+
+	Time 6691.524s
+	MB/S   P0:CPU   P1:BPU  P2:VIN  P3:CODEC  P4:GPU      SUM
+	Read :   1722     1536     1442     1005      174     5879
+	Write:    833     1560     1681      377      125     4576
+
+	Time 6692.524s
+	MB/S   P0:CPU   P1:BPU  P2:VIN  P3:CODEC  P4:GPU      SUM
+	Read :   1744     1548     1436      971      163     5862
+	Write:    845     1568     1673      364      113     4563
+
+	```
+3. Log Interpretation  
+   The program prints bandwidth usage data every 1 second, as described below:
+   - `Time 6690.524s`: The timestamp when DDR bandwidth usage data was collected.
+   - `MB/S`: Unit of the bandwidth data shown below.
+   - `Read/Write`: Shows the DDR read and write bandwidth usage for each module and the total sum.
+     - Columns P0 to P4: Display DDR read/write bandwidth usage for the `CPU`, `BPU`, `VIN`, `CODEC`, and `GPU` modules respectively.
+     - SUM column: Shows the total DDR read/write bandwidth usage across all modules.
+
+## Common Issues
+1. When multiple modules run in parallel, fluctuations in frame rates of certain modules cause the `hrut_ddr` tool to detect unstable DDR bandwidth usage (varying significantly over time).
+   - Issue Analysis: The `hrut_ddr` tool calculates the average memory bandwidth usage over the time period specified by the `-p` parameter (sampling window).
+   - Solution: Adjust the `-p` parameter (sampling window) appropriately to obtain more stable bandwidth data.

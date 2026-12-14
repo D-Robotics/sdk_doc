@@ -1,0 +1,790 @@
+# I2C Debug Guide
+
+## Overview
+
+The X5 SoC provides standard I2C buses, including a serial data line (SDA) and a serial clock line (SCL). Devices connected to the I2C bus are categorized as master or slave devices, and data communication between master and slave devices is conducted via the I2C protocol.
+
+## Features
+
+The X5 SoC provides a total of 8 I2C controllers, among which 7 (I2C0–I2C6) are located in the LSIO subsystem, and 1 (I2C7) is located in the DSP subsystem.
+
+The I2C controllers support the following functions:
+
+- Master and slave mode configuration.
+- 7-bit and 10-bit addressing modes.
+- Three speed modes. The controllers supported by each mode are listed below:
+
+| Speed Mode | Maximum Rate | Supported Controllers |
+|---|---|---|
+| standard mode | 100Kb/s | All controllers |
+| fast mode | 400Kb/s | All controllers |
+| high-speed mode | 3.4Mb/s | I2C4 only |
+
+### Typical Applications
+
+The common connection method between I2C communication devices is shown in the figure below. It is typically used to control camera modules, audio devices, and display modules, enabling image capture, audio processing, and display functions.
+
+![image-20241216-223057](_static/_images/9-I2C_Debug_Guide_zh_CN/image-20241216-223057.png)
+
+### Functional Principle
+
+The I2C bus is a synchronous serial communication protocol that allows multiple slave devices to communicate with a single master device through the clock line (SCL) and data line (SDA). Each slave device has a unique address, and the master device communicates with specific slave devices using these addresses.
+
+## Driver Code
+
+```
+drivers/i2c/i2c-dev.c 				# I2C character device interface code
+drivers/i2c/i2c-core-base.c 			# I2C framework code
+drivers/i2c/busses/i2c-designware-platdrv.c 	# I2C driver source code
+```
+
+### Kernel Configuration Location
+
+```
+/* arch/arm64/configs/hobot_x5_soc_defconfig */
+CONFIG_I2C_CHARDEV=y 			# I2C driver user-space configuration macro
+CONFIG_I2C_DESIGNWARE_PLATFORM=y 	# DW I2C driver configuration macro
+```
+
+### Kernel DTS Node Configuration
+
+The X5 SoC supports a total of 8 I2C buses.  
+The device tree definition for X5 I2C controllers is located in the `arch/arm64/boot/dts/hobot/x5.dtsi` file under the kernel folder of the BSP source package.
+
+<font color=red>Note:</font>  
+The nodes in x5.dtsi primarily declare SoC-common characteristics and are independent of specific circuit boards; they typically do not require modification.
+
+## I2C Usage
+
+In embedded Linux systems, I2C bus usage often involves usage during the U-Boot stage, Kernel stage, and User Space. Configuration and operations differ across these three stages. The following sections describe the usage methods for each stage.
+
+### <span id="I2C_uboot_use"/>I2C Usage in U-Boot Stage
+
+In U-Boot, the `i2c` command is used for debugging and accessing I2C buses and their attached devices. This command enables operations such as I2C bus scanning, reading/writing I2C device registers, etc.
+
+Entering `help i2c` displays help information for the i2c command:
+
+```
+=> help i2c
+i2c - I2C sub-system
+
+Usage:
+i2c bus [muxtype:muxaddr:muxchannel] - show I2C bus info
+i2c crc32 chip address[.0, .1, .2] count - compute CRC32 checksum
+i2c dev [dev] - show or set current I2C bus
+i2c loop chip address[.0, .1, .2] [# of objects] - looping read of device
+i2c md chip address[.0, .1, .2] [# of objects] - read from I2C device
+i2c mm chip address[.0, .1, .2] - write to I2C device (auto-incrementing)
+i2c mw chip address[.0, .1, .2] value [count] - write to I2C device (fill)
+i2c nm chip address[.0, .1, .2] - write to I2C device (constant address)
+i2c probe [address] - test for and show device(s) on the I2C bus
+i2c read chip address[.0, .1, .2] length memaddress - read to memory
+i2c write memaddress chip address[.0, .1, .2] length [-s] - write memory
+          to I2C; the -s option selects bulk write in a single transaction
+i2c flags chip [flags] - set or get chip flags
+i2c olen chip [offset_length] - set or get chip offset length
+i2c reset - re-init the I2C Controller
+i2c speed [speed] - show or set I2C bus speed
+```
+
+1 . Display I2C bus information
+
+```bash
+=> i2c bus
+Bus 0:  i2c@340d0000
+```
+
+2 . Select the current I2C bus
+
+```bash
+=> i2c dev 0
+Setting bus to 0
+```
+
+3 . Scan device addresses on the bus using the `i2c probe` command
+
+```bash
+=> i2c probe
+Valid chip addresses: 1C
+```
+
+The output lists device addresses responding on the current I2C bus—in this case, 0x1C.
+
+4 . Set I2C bus speed
+
+Check the current I2C bus speed:
+
+```bash
+=> i2c speed
+Current bus speed=100000
+```
+
+Set the I2C bus speed to 400 KHz:
+
+```bash
+=> i2c speed 400000
+Setting bus speed to 400000 Hz
+```
+
+5 . Read register data from an I2C device
+
+Use the `i2c md` command to read register data from an I2C device:
+
+```bash
+=> i2c md 0x1C 0x00 0x20
+0000: 06 0f 0f c0 00 00 00 00 3f 33 61 0d 09 00 00 00    ........?3a.....
+0010: ff 00 00 00 00 00 00 33 a0 15 a0 33 a0 24 dc 33    .......3...3.$.3
+```
+
+0x1C is the device address (filled according to the scanned device address).  
+0x00 is the starting register address.  
+0x20 is the number of bytes to read.
+
+6 . Write data to an I2C device
+
+Use the `i2c mw` command to write data to an I2C device register:
+
+```bash
+=> i2c mw 0x1C 0x00 06 1
+```
+
+0x1C is the device address.  
+0x00 is the register address.  
+06 is the data to be written.  
+1 indicates writing 1 byte.
+
+### I2C Usage in Kernel Stage
+
+#### I2C Speed Configuration
+
+The default I2C rate is 100Kb/s, supporting five rates: 100k, 200k, 400k, 1M, and 3.4M. The rate can be modified by adjusting the `clock-frequency` field in the corresponding I2C node in the DTS.  
+Controllers differ in the rates they support: all controllers support 400Kb/s and below, while 1M and 3.4M are supported by I2C4 only.  
+For example, to change the operating rate of the i2c4 controller:
+
+- To use 3.4MHz, configure the following parameters in the i2c4 node of the dts file corresponding to the target board:
+
+  ```dts
+  ...
+  &i2c4 {
+  	status = "okay";
+  	pinctrl-names = "default";
+  	pinctrl-0 = <&pinctrl_i2c4>;
+  	clock-frequency = <3400000>;
+  	i2c-scl-falling-time-ns = <78>;
+  	i2c-sda-falling-time-ns = <78>;
+  }
+  ...
+  ```
+
+- To use 1MHz, configure the following parameters in the i2c4 node of the dts file corresponding to the target board:
+
+  ```dts
+  ...
+  &i2c4 {
+  	status = "okay";
+  	pinctrl-names = "default";
+  	pinctrl-0 = <&pinctrl_i2c4>;
+  	clock-frequency = <1000000>;
+  	i2c-scl-falling-time-ns = <60>;
+  	i2c-sda-falling-time-ns = <60>;
+  }
+  ...
+  ```
+
+- To use 400kHz, configure the following parameters in the i2c4 node of the dts file corresponding to the target board:
+
+  ```dts
+  ...
+  &i2c4 {
+  	status = "okay";
+  	pinctrl-names = "default";
+  	pinctrl-0 = <&pinctrl_i2c4>;
+  	clock-frequency = <400000>;
+  	i2c-scl-falling-time-ns = <190>;
+  }
+  ...
+  ```
+
+Field Descriptions:
+
+- status:  
+  Indicates the node status. "okay" means the device is enabled; "disabled" means the device is disabled.
+
+- pinctrl-names and pinctrl-0:  
+  Specify the pin configuration used by the I2C controller via the Pin Control subsystem.
+
+- clock-frequency:  
+  Sets the I2C bus clock frequency in Hz. For example, `<400000>` represents 400kHz.
+
+- i2c-scl-falling-time-ns and i2c-sda-falling-time-ns:  
+  These parameters configure the fall times of the I2C clock line (SCL) and data line (SDA), in nanoseconds (ns).
+
+<font color=red>Note:</font>  
+The parameters “i2c-scl-falling-time-ns” and “i2c-sda-falling-time-ns” may need to be adjusted based on oscilloscope measurements for different PCB designs.
+
+### I2C Slave Mode Usage
+
+#### Overview
+
+The X5 I2C controller is based on DesignWare IP. After enabling `CONFIG_I2C_DESIGNWARE_SLAVE`, a given I2C bus can be configured in **Slave** mode. An external MCU/SoC acts as the Master and accesses the X5 over the I2C bus; in this case, the X5 responds on the bus as a Slave device.
+
+<font color=red>Note:</font>
+
+- Under the same `&i2cN` node, **do not** configure both Slave-mode device nodes and Master-mode device nodes at the same time. That controller should be dedicated to either Slave or Master operation.
+- In Slave mode, the bus clock is provided by the external Master. Bus speed and pull-up resistors are determined by the other board and hardware design. On the X5 side, only ensure SCL, SDA, and GND are connected correctly and that both boards share a common ground.
+
+#### Configuration
+
+This section uses the kernel `slave-eeprom` driver as an example: it emulates an AT24C02 (256-byte) EEPROM in kernel RAM to verify I2C1 Slave functionality. For production use, you must implement your own Slave-side driver.
+
+**Driver Code**
+
+```
+drivers/i2c/i2c-core-slave.c              # I2C Slave core layer
+drivers/i2c/busses/i2c-designware-slave.c # DW I2C Slave controller driver
+drivers/i2c/i2c-slave-eeprom.c            # Slave driver that emulates EEPROM in software
+```
+
+**Kernel Configuration**
+
+Confirm the following options in `arch/arm64/configs/hobot_x5_soc_defconfig` or `hobot_x5_soc_perf_defconfig`:
+
+```
+CONFIG_I2C=y                      # I2C core framework
+CONFIG_I2C_CHARDEV=y              # User-space /dev/i2c-N (required for Master board test tools)
+CONFIG_I2C_SLAVE=y                # Slave mode framework
+CONFIG_I2C_SLAVE_EEPROM=y         # slave-eeprom support
+CONFIG_I2C_DESIGNWARE_PLATFORM=y  # DW I2C controller driver
+CONFIG_I2C_DESIGNWARE_SLAVE=y     # DW I2C Slave support
+```
+
+**Kernel DTS Node Configuration**
+
+Configure the board DTS as follows:
+
+```dts
+&i2c1 {
+    status = "okay";
+    snps,slave-sar-enable;
+
+    eeprom_slave: eeprom@64 {
+        compatible = "slave-24c02";
+        reg = <0x40000064>;
+    };
+};
+```
+
+Field Descriptions:
+- **snps,slave-sar-enable**：In Slave mode, enables the controller to acknowledge (ACK) on the bus the slave address programmed in IC_SAR.
+- **compatible**: `slave-24c02` emulates a 256-byte AT24C02; you may also use `slave-24c512` and similar values (see the `i2c-slave-eeprom.c` driver).
+- **reg**: The 7-bit slave address is ORed with `I2C_OWN_SLAVE_ADDRESS` (`1 << 30`, i.e. `0x40000000`). In this example the 7-bit address is `0x64`, equivalent to `reg = <0x40000064>`. `I2C_OWN_SLAVE_ADDRESS` enables Slave mode on this I2C controller.
+
+#### Functional Test
+
+Use two X5 EVBs: one as the **Slave board** (with the DTS above) and one as the **Master board** (normal I2C Master configuration). Connect **SCL, SDA, and GND** between the boards. The I2C bus must have appropriate pull-ups (from either EVB, per your hardware design).
+
+**1. Slave Board**
+
+Confirm that the controller is in Slave mode:
+
+```shell
+# cat /sys/bus/i2c/devices/i2c-1/name
+Synopsys DesignWare I2C Slave adapter
+```
+
+Write test data to the emulated EEPROM and inspect it:
+
+```shell
+# printf 'D-Robotics X5-EVB' | dd of=/sys/bus/i2c/devices/i2c-1/1-1064/slave-eeprom bs=1 seek=0 conv=notrunc
+17+0 records in
+17+0 records out
+17 bytes copied, 0.0118063 s, 1.4 kB/s
+#
+# hexdump -C /sys/bus/i2c/devices/i2c-1/${SLAVE_DEV}/slave-eeprom
+00000000  44 2d 52 6f 62 6f 74 69  63 73 20 58 35 2d 45 56  |D-Robotics X5-EV|
+00000010  42 ff ff ff ff ff ff ff  ff ff ff ff ff ff ff ff  |B...............|
+00000020  ff ff ff ff ff ff ff ff  ff ff ff ff ff ff ff ff  |................|
+*
+00000100
+```
+
+**2. Master Board**
+
+Scan for slave devices on the bus:
+
+```shell
+# i2cdetect -y -r 1
+     0  1  2  3  4  5  6  7  8  9  a  b  c  d  e  f
+00:                         -- -- -- -- -- -- -- --
+10: -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- --
+20: -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- --
+30: -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- --
+40: -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- --
+50: -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- --
+60: -- -- -- -- 64 -- -- -- -- -- -- -- -- -- -- --
+70: -- -- -- -- -- -- -- --
+```
+
+Read and write the emulated EEPROM at offset 0x00 (`b` means read as a single byte):
+
+```shell
+# Read 1 byte at offset 0x00
+# i2cget -y 1 0x64 0x00 b
+0x44
+#
+
+# Write 0x68 to offset 0x00 and read back
+# i2cset -y 1 0x64 0x00 0x68
+# i2cget -y 1 0x64 0x00
+0x68
+#
+```
+
+**3. Slave Board Verification**
+
+After the Master writes data, the Slave board should show that offset 0x00 has been updated:
+
+```shell
+# hexdump -C /sys/bus/i2c/devices/i2c-1/${SLAVE_DEV}/slave-eeprom
+00000000  68 2d 52 6f 62 6f 74 69  63 73 20 58 35 2d 45 56  |h-Robotics X5-EV|
+00000010  42 ff ff ff ff ff ff ff  ff ff ff ff ff ff ff ff  |B...............|
+00000020  ff ff ff ff ff ff ff ff  ff ff ff ff ff ff ff ff  |................|
+*
+00000100
+```
+
+### User Space
+
+Typically, I2C devices are controlled by kernel driver programs, but they can also be accessed from user space to access all devices on the bus via the `/dev/i2c-%d` interface. The kernel documentation in `Documentation/i2c/dev-interface` provides detailed explanations of this functionality.
+
+Below is a simple example of user-space I2C access code:
+
+```C
+#include <stdio.h>
+#include <stdint.h>
+#include <string.h>
+#include <stdlib.h>
+#include <getopt.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <sys/ioctl.h>
+#include <linux/i2c.h>
+#include <linux/i2c-dev.h>
+
+/**
+ * Open the specified I2C bus device file
+ */
+static int open_i2c_bus(uint32_t bus)
+{
+	char filename[20];
+	snprintf(filename, sizeof(filename), "/dev/i2c-%d", bus);
+	int file = open(filename, O_RDWR);
+	if (file < 0)
+	{
+		perror("Failed to open the I2C bus");
+	}
+	return file;
+}
+
+/**
+ * Set the I2C address
+ */
+static int set_i2c_address(int file, uint8_t i2c_addr)
+{
+	if (ioctl(file, I2C_SLAVE, i2c_addr) < 0)
+	{
+		perror("Failed to set I2C address");
+		return -1;
+	}
+	return 0;
+}
+
+/**
+ * I2C read operation: 16-bit register, 16-bit data
+ */
+static int32_t i2c_read_reg16_data16(int file, uint8_t i2c_addr, uint16_t reg_addr, uint16_t *value)
+{
+	uint8_t sendbuf[2];
+	uint8_t readbuf[2];
+	struct i2c_rdwr_ioctl_data data;
+	struct i2c_msg msgs[2];
+
+	sendbuf[0] = (uint8_t)((reg_addr >> 8u) & 0xFF);
+	sendbuf[1] = (uint8_t)(reg_addr & 0xFF);
+
+	msgs[0].addr = i2c_addr;
+	msgs[0].flags = 0; // write operation
+	msgs[0].len = 2;
+	msgs[0].buf = sendbuf;
+
+	msgs[1].addr = i2c_addr;
+	msgs[1].flags = I2C_M_RD; // read operation
+	msgs[1].len = 2;
+	msgs[1].buf = readbuf;
+
+	data.msgs = msgs;
+	data.nmsgs = 2;
+
+	if (ioctl(file, I2C_RDWR, &data) < 0)
+	{
+		perror("Failed to read from the I2C bus");
+		return -1;
+	}
+
+	*value = (uint16_t)((readbuf[0] << 8) | readbuf[1]);
+	return 0;
+}
+
+/**
+ * I2C write operation: 16-bit register, 16-bit data
+ */
+static int32_t i2c_write_reg16_data16(int file, uint8_t i2c_addr, uint16_t reg_addr, uint16_t value)
+{
+	uint8_t sendbuf[4];
+
+	sendbuf[0] = (uint8_t)((reg_addr >> 8u) & 0xFF);
+	sendbuf[1] = (uint8_t)(reg_addr & 0xFF);
+	sendbuf[2] = (uint8_t)((value >> 8u) & 0xFF);
+	sendbuf[3] = (uint8_t)(value & 0xFF);
+
+	if (write(file, sendbuf, sizeof(sendbuf)) != sizeof(sendbuf))
+	{
+		perror("Failed to write to the I2C bus");
+		return -1;
+	}
+
+	return 0;
+}
+
+/**
+ * I2C read operation: 16-bit register, 8-bit data
+ */
+static int32_t i2c_read_reg16_data8(int file, uint8_t i2c_addr, uint16_t reg_addr, uint8_t *value)
+{
+	uint8_t sendbuf[2];
+	uint8_t readbuf[1];
+	struct i2c_rdwr_ioctl_data data;
+	struct i2c_msg msgs[2];
+
+	sendbuf[0] = (uint8_t)((reg_addr >> 8u) & 0xFF);
+	sendbuf[1] = (uint8_t)(reg_addr & 0xFF);
+
+	msgs[0].addr = i2c_addr;
+	msgs[0].flags = 0; // write operation
+	msgs[0].len = 2;
+	msgs[0].buf = sendbuf;
+
+	msgs[1].addr = i2c_addr;
+	msgs[1].flags = I2C_M_RD; // read operation
+	msgs[1].len = 1;
+	msgs[1].buf = readbuf;
+
+	data.msgs = msgs;
+	data.nmsgs = 2;
+
+	if (ioctl(file, I2C_RDWR, &data) < 0)
+	{
+		perror("Failed to read from the I2C bus");
+		return -1;
+	}
+
+	*value = readbuf[0];
+	return 0;
+}
+
+/**
+ * I2C write operation: 16-bit register, 8-bit data
+ */
+static int32_t i2c_write_reg16_data8(int file, uint8_t i2c_addr, uint16_t reg_addr, uint8_t value)
+{
+	uint8_t sendbuf[3];
+
+	sendbuf[0] = (uint8_t)((reg_addr >> 8u) & 0xFF);
+	sendbuf[1] = (uint8_t)(reg_addr & 0xFF);
+	sendbuf[2] = value;
+
+	if (write(file, sendbuf, sizeof(sendbuf)) != sizeof(sendbuf))
+	{
+		perror("Failed to write to the I2C bus");
+		return -1;
+	}
+
+	return 0;
+}
+
+/**
+ * Display help information
+ */
+void print_help(const char *prog_name)
+{
+	printf("Usage: %s [options]\n", prog_name);
+	printf("Options:\n");
+	printf("  -b, --bus <bus>        I2C bus number\n");
+	printf("  -a, --addr <address>   I2C device address\n");
+	printf("  -r, --reg <reg>        Register address\n");
+	printf("  -v, --value <value>    Value to write\n");
+	printf("  -w, --write            Write mode (default is read)\n");
+	printf("  -x, --16bit            Use 16-bit data (default is 8-bit)\n");
+	printf("  -h, --help             Show this help message\n");
+}
+
+/**
+ * Main function: handle user input and perform I2C operations
+ */
+int main(int argc, char **argv)
+{
+
+	uint32_t bus = 0;
+	uint8_t i2c_addr = 0;
+	uint16_t reg_addr = 0;
+	uint16_t value16 = 0;
+	uint8_t value8 = 0;
+	int is_read = 1;  // default to read operation
+	int is_16bit = 0; // default to 8-bit data
+
+	static struct option long_options[] = {
+		{"bus", required_argument, 0, 'b'},
+		{"addr", required_argument, 0, 'a'},
+		{"reg", required_argument, 0, 'r'},
+		{"value", required_argument, 0, 'v'},
+		{"write", no_argument, 0, 'w'},
+		{"16bit", no_argument, 0, 'x'},
+		{"help", no_argument, 0, 'h'},
+		{0, 0, 0, 0}};
+	int opt;
+	while ((opt = getopt_long(argc, argv, "b:a:r:v:wxh", long_options, NULL)) != -1)
+	{
+		switch (opt)
+		{
+		case 'b':
+			bus = strtoul(optarg, NULL, 0);
+			break;
+		case 'a':
+			i2c_addr = (uint8_t)strtoul(optarg, NULL, 0);
+			break;
+		case 'r':
+			reg_addr = (uint16_t)strtoul(optarg, NULL, 0);
+			break;
+		case 'v':
+			if (is_16bit)
+				value16 = (uint16_t)strtoul(optarg, NULL, 0);
+			else
+				value8 = (uint8_t)strtoul(optarg, NULL, 0);
+			is_read = 0;
+			break;
+		case 'w':
+			is_read = 0;
+			break;
+		case 'x':
+			is_16bit = 1;
+			break;
+		case 'h':
+		default:
+			print_help(argv[0]);
+			return 0;
+		}
+	}
+	if (argc == 1) {
+		print_help(argv[0]);
+		return 0;
+	}
+	int file = open_i2c_bus(bus);
+	if (file < 0)
+		return -1;
+
+	if (set_i2c_address(file, i2c_addr) < 0)
+	{
+		close(file);
+		return -1;
+	}
+
+	if (is_read)
+	{
+		if (is_16bit)
+		{
+			if (i2c_read_reg16_data16(file, i2c_addr, reg_addr, &value16) == 0)
+			{
+				printf("Read 16-bit value: 0x%04X\n", value16);
+			}
+		}
+		else
+		{
+			if (i2c_read_reg16_data8(file, i2c_addr, reg_addr, &value8) == 0)
+			{
+				printf("Read 8-bit value: 0x%02X\n", value8);
+			}
+		}
+	}
+
+	if (!is_read)
+	{
+		if (is_16bit)
+		{
+			if (i2c_write_reg16_data16(file, i2c_addr, reg_addr, value16) == 0)
+			{
+				printf("Wrote 16-bit value: 0x%04X\n", value16);
+			}
+		}
+		else
+		{
+			if (i2c_write_reg16_data8(file, i2c_addr, reg_addr, value8) == 0)
+			{
+				printf("Wrote 8-bit value: 0x%02X\n", value8);
+			}
+		}
+	}
+
+	close(file);
+	return 0;
+}
+```
+
+Test commands and results reference as follows (X5 as master, sc230 as slave, connected to MIPI CSI3 port, mounted on I2C bus 7):
+
+```bash
+# Read 8-bit data from register address 0x3e01 of the device at address 0x30 on I2C bus 7:
+#./i2c_tool -b 7 -a 0x30 -r 0x3e01
+Read 8-bit value: 0x02
+
+# Read 16-bit data from register address 0x3e01 of the device at address 0x30 on I2C bus 7:
+#./i2c_tool -b 7 -a 0x30 -r 0x3e01 -x
+Read 16-bit value: 0x0200
+
+# Write 8-bit data 0x1A to register address 0x3e01 of the device at address 0x30 on I2C bus 7:
+#./i2c_tool -b 7 -a 0x30 -r 0x3e01 -v 0x5A
+Wrote 8-bit value: 0x5A
+
+# Write 16-bit data 0x1A10 to register address 0x3e01 of the device at address 0x30 on I2C bus 7:
+#./i2c_tool -b 7 -a 0x30 -r 0x3e01 -v 0x1A10 -w -x
+Wrote 16-bit value: 0x1A10
+
+```
+
+**Note**: The current test uses the MIPI CSI3 interface. For other interfaces, refer to the [Camera (MIPI CSI) Interface](../../quick_start/x5_evb_1_b_user_guide.html#span-id-mipi-csi-port-camera-mipi-csi-interface) section for corresponding I2C bus information.
+
+#### Open-source Tool: i2c-tools
+
+i2c-tools is a set of open-source tools that have already been cross-compiled and included in the X5 system software rootfs, allowing customers to use them directly:
+
+-   i2cdetect — Lists all I2C buses and devices on a given bus
+-   i2cdump — Displays all register values of an I2C device
+-   i2cget — Reads the value from a specific register of an I2C device
+-   i2cset — Writes a value to a specific register of an I2C device
+-   i2ctransfer — Reads or writes one or multiple registers of an I2C device
+
+#### I2C Sysfs Frequency Control Nodes
+
+X5 implements the functionality to configure the operating frequency of the kernel I2C controller via sysfs nodes:
+
+```bash
+root@buildroot:/# ls /sys/class/i2c-adapter/i2c-4/speed
+/sys/class/i2c-adapter/i2c-4/speed
+root@buildroot:~# ls /sys/class/i2c-adapter/i2c-4/scl-falling-time-ns
+/sys/class/i2c-adapter/i2c-4/scl-falling-time-ns
+root@buildroot:~# ls /sys/class/i2c-adapter/i2c-4/sda-falling-time-ns
+/sys/class/i2c-adapter/i2c-4/sda-falling-time-ns
+```
+
+Use the `cat` command to get the current I2C controller frequency and the configured SCL/SDA fall time parameters:
+
+```bash
+root@buildroot:/# cat /sys/class/i2c-adapter/i2c-4/speed
+100000
+root@buildroot:~# cat /sys/class/i2c-adapter/i2c-4/scl-falling-time-ns
+0ns
+root@buildroot:~# cat /sys/class/i2c-adapter/i2c-4/sda-falling-time-ns
+0ns
+```
+
+Use the `echo` command to modify the target frequency (unit: Hz) and write it to the speed node of the corresponding controller:
+
+```bash
+root@buildroot:/# echo 400000 > /sys/class/i2c-adapter/i2c-4/speed
+root@buildroot:/# cat /sys/class/i2c-adapter/i2c-4/speed
+400000
+```
+
+Modify I2C fall time parameters:
+
+```bash
+root@buildroot:/# echo 190 > /sys/class/i2c-adapter/i2c-4/scl-falling-time-ns
+root@buildroot:/# cat /sys/class/i2c-adapter/i2c-4/scl-falling-time-ns
+190ns
+```
+
+<font color=red>Notice:</font>
+
+- Modifying the sysfs speed configuration node does **not** change the "i2c-scl-falling-time-ns" and "i2c-sda-falling-time-ns" values defined in the DTS. Therefore, after changing the speed via sysfs, users should configure `scl-falling-time-ns` and `sda-falling-time-ns` according to actual PCB conditions.
+- The `scl-falling-time-ns` and `sda-falling-time-ns` nodes are primarily provided for debugging purposes. It is recommended that users configure default parameters via DTS rather than directly modifying sysfs nodes.
+- Incorrect configurations of `scl-falling-time-ns` and `sda-falling-time-ns` may cause the I2C controller to <font color=red>**malfunction**</font>. Use with caution.
+
+## Common I2C Issues
+
+During I2C bus usage, several typical issues may arise. Below are common problems along with corresponding troubleshooting and solutions.
+
+### Insufficient Drive Strength
+
+**Problem Description:**
+During I2C communication, the I2C signal cannot be pulled low effectively, resulting in communication failure.
+
+**Possible Causes:**
+
+- The I2C controller's current drive strength setting is insufficient to provide enough current to pull down the I2C signal lines.
+- The hardware pull-up resistor value is improperly configured (e.g., too low), affecting the I2C pull-down level.
+
+**Troubleshooting Methods:**
+
+- Oscilloscope waveform inspection:
+  - Use an oscilloscope to examine the I2C signal waveform, focusing on whether the signal can be pulled down effectively to the logic low level, ensuring sufficient margin based on master/slave device thresholds.
+
+- Check hardware resistor configuration:
+  - Confirm the pull-up resistor values on the SDA and SCL lines. Recommended values: use 2.2K or 4.7K pull-ups when speed ≤ 400Kb/s; use 1K pull-up when speed > 400Kb/s. If issues occur, try reducing the pull-up resistance to balance I2C drive capability.
+
+**Solutions:**
+
+- Modify the device tree to increase drive strength. For example, for i2c4, update the `drive-strength` field as follows:
+
+```dts
+pconf_drv_pu_ds4_1v8: pconf-dev-pu-ds4-1v8 {
+	bias-pull-up;
+	power-source = <HORIZON_IO_PAD_VOLTAGE_1V8>;
+	drive-strength = <4>;
+};
+
+&i2c4grp {
+	horizon,pins = <
+		LSIO_I2C4_SCL  LSIO_PINMUX_3 BIT_OFFSET0  MUX_ALT0 &pconf_drv_pu_ds4_1v8
+		LSIO_I2C4_SDA  LSIO_PINMUX_3 BIT_OFFSET2  MUX_ALT0 &pconf_drv_pu_ds4_1v8
+	>;
+};
+```
+
+- Optimize pull-up resistors:
+Adjust the pull-up resistors on the SDA and SCL lines according to actual waveform observations, reducing resistance values to improve signal driving capability.
+
+### Abnormal Device Power-Up Sequence
+
+**Problem Description:**
+During I2C communication initialization, the master attempts to access the slave device, but communication fails and the device does not respond.
+
+**Possible Causes:**
+
+- The slave device’s power-up sequence is incorrect or too slow, causing the device to be accessed before it is fully ready.
+
+**Troubleshooting Methods:**
+
+- Monitor slave device power-up timing:
+  - Use an oscilloscope or logic analyzer to observe the power-up sequence of the slave device, verifying that the supply voltage is stable and meets the device specification.
+
+- Verify slave device status:
+  - Use the `i2cdetect` tool to scan the I2C bus and check if the slave device is detected:
+
+```
+i2cdetect -y 4  # 4 is the actual I2C controller number
+```
+
+If the slave device address is not detected, it indicates the device is not ready or has a power issue.
+
+**Solutions:**
+
+- When the master controls the slave device's power-up sequence, ensure the power-up timing complies with specifications and confirm the slave device has completed initialization before initiating I2C communication.

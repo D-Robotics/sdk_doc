@@ -1,0 +1,257 @@
+# USB Flash Drive Update Function
+
+## Overview and Introduction
+
+### Introduction
+
+The USB flash drive update function allows users to automatically complete system image updates by inserting a USB flash drive during device startup. This feature requires no complex operations, enabling users to quickly upgrade to the latest system version, enhancing user experience and efficiency.
+
+### Prerequisites
+
+- The USB flash drive must use the FAT32 file system format.
+- The required image file for update should be placed in the `update_img` directory under the root directory of the USB flash drive.
+- U-Boot must have `CONFIG_USB_UPDATE` and `CONFIG_USB_STORAGE` enabled, and the board must be able to boot into U-Boot normally to ensure a successful system upgrade.
+- After inserting the USB flash drive, a **cold boot** (power-off restart, `reset_reason=COLD_BOOT`) is required to trigger automatic update.
+- The current version supports: **full-image update**, **split full-image update**, and **Partition Upgrade**.
+
+## Feature Description
+
+### Update Types
+
+The USB flash drive update supports the following three methods. Do not mix conflicting images in the same directory.
+
+- **1.Full-image update**: Place the complete system image file (including `emmc_disk.img`, `nand_disk.img`) into the `update_img` directory on the USB flash drive. After the device boots, the USB drive will be automatically recognized and the entire system image will be updated.
+  - Supported disk images:​ `emmc_disk.img`(eMMC), `sd_disk.img`(SD), `nand_disk.img`(SPI NAND).Also supported:​ `emmc_disk.simg`(eMMC sparse image) and `miniboot_all.img`(eMMC raw image).
+- **2.<span id="split-full-image-upgrade"/>Split full-image update**: When a full image exceeds the FAT32 4 GB single-file limit, it can be split into multiple files. During USB update, U-Boot concatenates the parts in order and writes them to the target device.
+  - Part numbers start from **0** and must be **continuous** (0, 1, 2, …; no gaps).
+  - The suffix must be numeric only (`00` and `0` are equivalent).
+  - Up to **32** parts are supported.
+  - Only **raw** images can be split; `.simg` files are not supported.
+
+  Example split command (run on a PC or Linux server):
+
+  ```bash
+  split -b 3500M -d -a 2 emmc_disk.img emmc_disk.img.
+  ```
+
+  Command parameter reference:
+
+  | Parameter | Description |
+  |-----------|-------------|
+  | `split` | Linux file split utility |
+  | `-b 3500M` | Split by size; each part is about 3500 MiB (1M = 1024×1024 bytes), Keep each part under 4 GB for FAT32 |
+  | `-d` | Use numeric suffixes (0, 1, 2, …) instead of the default aa, ab, … |
+  | `-a 2` | Suffix length is 2 digits, producing `00`, `01`, … (`00` and `0` are equivalent in U-Boot) |
+  | `emmc_disk.img` | Source image to split (input file) |
+  | `emmc_disk.img.` | Output filename prefix; the tool appends suffixes to produce `emmc_disk.img.00`, `emmc_disk.img.01`, etc. |
+
+  After splitting, verify integrity with:
+
+  ```bash
+  cat emmc_disk.img.* > /tmp/restored.img
+  cmp emmc_disk.img /tmp/restored.img && echo "Split OK"
+  ```
+**Note**:​ `cmp` performs a byte-by-byte comparison to verify that two files are identical.
+
+- **3.Partition Upgrade**: Supports upgrading **GOLDEN**, **A/B**, and **backup** partitions. Place <partition_name>.img files (e.g., `boot.img`, `system.img`) in the update_img directory on the USB drive. After the device powers on, U-Boot matches partition names by file name prefix against the partition table and performs the upgrade.
+### Update Directory Layout
+
+```
+USB drive root/
+└── update_img/
+    ├── emmc_disk.img          # Full-image update (eMMC)
+    ├── emmc_disk.img.00       # Or split full-image update
+    ├── emmc_disk.img.01
+    ├── boot.img               # Or Partition Upgrade
+    └── ...
+```
+### Update Procedure
+
+#### Step 1: Prepare the update image file
+
+Place the required image file(s) into the `update_img` directory on the USB flash drive. The file names must comply with the requirements listed above.
+
+#### Step 2: Insert the USB flash drive
+
+Insert the USB flash drive into the device USB port and perform a **power-off restart** (a warm reboot will not trigger update).
+
+#### Step 3: Power on the device
+
+After the device powers on, the USB flash drive will be automatically detected and the system image update will begin.
+
+The update process will take some time. During this period, the device will be unavailable for normal use—please wait patiently.
+
+After the update completes, the device will automatically reboot, and the system image will be updated to the latest version.
+
+### Serial Log Reference
+
+When update starts normally, the serial console may show logs similar to:
+
+```
+[USB update] Start...
+[USB update] found 3 split parts for emmc_disk.img
+[USB update]   part00: emmc_disk.img.00 size ...
+[USB Update] Part[addr:0x0] Bgn: image_name[emmc_disk.img.00] ...
+USB Update: Success ...............
+Now Reset Uboot
+```
+
+When no USB drive or no valid image is present:
+
+```
+[USB update] No USB storage, skip update
+```
+
+Or:
+
+```
+[USB update] Folder [/update_img/] not found, skip update
+[USB update] No valid image found, skip update
+```
+
+## Upgrade Steps
+
+This section describes recommended upgrade steps using eMMC storage as an example.
+
+### Pre-upgrade Checks
+
+Before upgrading, confirm:
+
+1. The **`usbupdate`** command exists in the U-Boot command line (check with `help`);
+2. The update image is from a trusted source and has been verified to boot in a test environment;
+3. The USB flash drive is formatted as FAT32 and the `update_img` directory has been created.
+
+---
+
+### Full-image update
+
+1. Copy `emmc_disk.img` into the `update_img/` directory on the USB flash drive.
+2. Insert the USB flash drive and perform a cold boot.
+3. Watch the serial console for `[USB update] Start...` and flash progress logs.
+4. Wait for automatic reboot, then run `cat /proc/version` or verify the expected version identifier.
+
+---
+
+### Split full-image update
+
+1. Split `emmc_disk.img` on a Linux server:
+
+   ```bash
+   split -b 3500M -d -a 2 emmc_disk.img emmc_disk.img.
+   ```
+
+   See the command parameter table in [Split full-image update](#split-full-image-upgrade) above.
+
+2. Copy `emmc_disk.img.00`, `emmc_disk.img.01`, … into `update_img/` (**do not** place the complete `emmc_disk.img` at the same time).
+3. Insert the USB flash drive and perform a cold boot.
+4. Check the serial console for `found N split parts for emmc_disk.img`.
+
+---
+
+### Partition Upgrade
+
+1. Prepare a `boot.img` that matches the current partition table.
+2. Place only `boot.img` in `update_img/`.
+3. Insert the USB flash drive and perform a cold boot.
+4. Check the serial console for `MMC update part image: boot.img`.
+
+---
+
+### Manual usbupdate
+
+1. Insert a USB flash drive containing valid update images.
+2. Enter the U-Boot command line and run:
+
+   ```
+   usbupdate
+   ```
+
+3. Observe the update logs and result.
+## Porting Guide
+
+This section describes the implementation code of the USB flash drive update function under U-Boot. Developers only need to ensure that U-Boot is properly configured, necessary image files are prepared, and a FAT32-formatted USB flash drive is available.
+
+### Code Paths
+
+```
+./common/Kconfig
+./uboot/cmd/Makefile
+./uboot/cmd/usb_autoupdate.c
+./uboot/arch/arm/mach-horizon/x5/x5_board.c
+```
+
+- `Kconfig`: Add the `CONFIG_USB_UPDATE` option to control whether the USB flash drive update function is compiled.
+- `Makefile`: Add compilation support for the USB flash drive update function.
+- `usb_autoupdate.c`: Implements the core code of the USB flash drive update function.
+- `x5_board.c`: Implements enabling the USB flash drive update function during system boot.
+
+### Code Integration
+
+1. Copy core code: Copy the `usb_autoupdate.c` file into the `./uboot/cmd/` directory.
+2. Modify the `Makefile`: In the `Makefile`, add `usb_autoupdate.o` to the `obj-$(CONFIG_USB_UPDATE)` variable.
+
+    ![Makefile.png](./_static/_images/42-Auto_update_system_by_USB_storage/Makefile.png)
+
+3. Modify the `x5_board.c` file: In `x5_board.c`, add the `usbupdate` command and use the `CONFIG_USB_UPDATE` macro to control whether the USB flash drive update function is compiled.
+
+    ![x5_board.png](./_static/_images/42-Auto_update_system_by_USB_storage/x5_board.png)
+
+4. Modify the `Kconfig` file: Add the `CONFIG_USB_UPDATE` option in the `Kconfig` file.
+
+    ![Kconfig.png](./_static/_images/42-Auto_update_system_by_USB_storage/Kconfig.png)
+
+5. U-Boot needs to be configured with appropriate parameters to support automatic USB flash drive update. Run the following command to open the U-Boot graphical configuration interface:
+
+    ```bash
+    ./bd.sh uboot menuconfig
+    ```
+
+    After successfully executing the command, the U-Boot graphical configuration interface will appear, where you can enable the automatic USB flash drive update function.
+
+   - Navigate to the `Update support` menu and check the `Auto update by USB storage devices` option to enable the automatic USB flash drive update function:
+
+   ![uboot_menuconfig.png](./_static/_images/42-Auto_update_system_by_USB_storage/uboot_menuconfig.png)
+
+   ![uboot_menuconfig_2.png](./_static/_images/42-Auto_update_system_by_USB_storage/uboot_menuconfig_2.png)
+
+   - Save and exit the U-Boot configuration interface, then compile and flash the U-Boot image to the device.
+
+### Update Flowchart:
+
+![bringup.png](./_static/_images/42-Auto_update_system_by_USB_storage/bringup.png)
+
+## Common Issues
+
+### How to determine if the device supports automatic USB flash drive update?
+
+You can check whether the `usbupdate` command exists in the U-Boot command-line interface. If it does, the device supports the automatic USB flash drive update function.
+
+### USB drive inserted but no update occurs
+
+Check the following in order:
+
+- Whether a **cold boot** (power-off restart) was performed; warm reboot does not trigger update.
+- Whether the USB flash drive is **FAT32**.
+- Whether images are in the **`update_img`** directory (check path and case).
+- Whether file names match the supported full/split/partition naming rules.
+- Whether U-Boot has `CONFIG_USB_UPDATE` enabled and has been reflashed.
+### Checking the update result
+
+After the update is completed, you can verify the result using the following methods:
+
+- Check the device log via serial port to confirm whether the update was successful.
+- Use the `df -h` command to check the USB flash drive mount status.
+- Use the `cat /proc/version` command to check the system version.
+
+### Update failure
+
+If the update fails, please check the following:
+
+- Whether the image file is correctly placed on the USB flash drive (ensure it is located in the `update_img` directory).
+- Check the device log via serial port for any related error messages.
+- Ensure that U-Boot can boot normally to support a successful system update.
+- Ensure that after inserting the USB flash drive, the device uses a cold boot to enter update mode.
+- Whether image files are intact (for split images, verify with `cat` + `cmp`).
+### `emmc_disk.img` exceeds 4 GB per file
+
+When the image exceeds the 4 GB single-file limit, use **split full-image update**: split `emmc_disk.img` with `split` and place all part files in `update_img`. For commands and parameters, see [Split full-image update](#split-full-image-upgrade) above.

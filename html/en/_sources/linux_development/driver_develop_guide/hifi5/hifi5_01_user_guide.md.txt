@@ -1,0 +1,176 @@
+# HIFI5 User Guide
+
+## Overview
+
+The HiFi subsystem is a subsystem designed for voice control/audio processing and DDR dynamic frequency scaling. It integrates the HiFi5 DSP and multiple peripherals such as I2S, PDM, and SPI. Additional peripherals integrated into the audio system include timers, I2C, and UART. The HiFi5 DSP processor can be used to process voice and audio data.
+
+The base system adopts `xos`, and the driver layer provides independent APIs, which are used together with middleware for development. The middleware consists of two parts: voice processing and system management. The former uses the `SSF` routing software framework, while the latter includes toolkits such as time synchronization, watchdog, and performance monitoring. At the application layer, voice processing allows custom processing nodes to be inserted into existing pipelines, or direct embedded development based on xos/driver layer interfaces, enabling developers to implement their own thread processing functions and interrupt callbacks.
+
+> Note: This chapter covers DSP-side firmware secondary development, which requires `adsp` source authorization (without authorization, the `adsp` directory cannot be found in the BSP's platform_source_code). If you only want to experience the full flow of "ARM side calling DSP algorithms via IPC", you can use the prebuilt firmware in the image without authorization — see [sample_dsp User Guide](../../../samples/sample_dsp.html).
+
+### Hardware Architecture
+
+![HIFI_HW](./_static/_images/HIFI_HW.png)
+
+
+### Software Architecture
+![Software_architecture_diagram](./_static/_images/Software_architecture_diagram.png)
+
+Key Term Explanations：\
+KWS : Keyword Spotting\
+VAD : Voice Activity Detection\
+ASR : Automatic Speech Recognition\
+AGC : Automatic Gain Control\
+NS : Noise Suppression\
+AEC : Acoustic Echo Cancellation\
+DOA : Direction of Arrival\
+BF : Beamforming\
+ASR : Automatic Speech Recognition\
+Speech Front-End Processing ：Pre-processing of raw audio to enhance quality before sending to core engines.\
+Primary Wake-up : Low-power, always-on initial detection of a short wake-word to activate the device from sleep.\
+Secondary Wake-up Front-end : Enhanced processing activated after primary wake-up, enabling more complex commands and better noise immunity.\
+Time Sync : Aligning audio timestamps from multiple microphones to enable advanced algorithms like beamforming.\
+Wake-up Scheme : The overall architecture and strategy that combines all components for an efficient and responsive wake-up system.
+
+## Quick Start
+
+### Source Code Directory Structure
+
+The `adsp` directory contains the following:
+
+```
+├── application             # Entry point for HIFI5 middleware
+├── bsp_project             # Driver code
+├── core_config             # xos toolchain related, compilation dependencies
+├── custom_lsp              #
+├── env_hf5.sh              # Environment configuration script
+├── Makefile                # Build file
+├── Makefile.in             # Build configuration file
+├── output                  # Core output
+├── output_sdk              # SDK output
+├── sample_wakeup           # A core integration example
+├── ssf                     # Routing middleware
+└── toolchain               # Compilation toolchain
+```
+
+The example directory `sample_wakeup` contains the following:
+
+```
+├── build                   # Build directory
+├── CMakeLists.txt          # CMake build file
+├── hobot_speech_x5_sdk     # Algorithm SDK
+├── i2c_control.sh          # Audio board loading script
+├── include                 # Header files directory
+├── out                     # Output directory
+├── README.md               # Description
+├── src                     # Source files
+├── x5audio_init.sh         # Environment initialization script used on board
+└── xbuild.sh               # Build script
+```
+
+### Compilation
+
+Compilation dependencies: First, compile the SDK's `bsp` source code, selecting the version corresponding to the target development board. For details, refer to [Environment Setup and Compilation Instructions](../../bsp_develop.html), and flash the image; also obtain the adsp compilation toolchain and place it under the adsp/toolchain directory.
+
+Execute the following commands under the adsp directory:
+
+```bash
+# firmware compilation
+source env_hf5.sh  # Select the build version, input 0 to compile debug version, then input 0 to skip test case compilation
+make clean # Clean previous build data
+make application
+
+# Enter the example directory and compile the example
+cd sample_wakeup
+./xbuild.sh
+```
+
+### Automatic Environment Deployment
+
+By default, Acore's DTS enables `dsp_dma`. During system boot, the DMA controller is loaded, which may affect ADSP firmware voice function testing. Therefore, when conducting `adsp` testing,
+disable the `dsp_dma` node in kernel DTS via environment variables in U-Boot.
+
+```bash
+# Disable:
+setenv fdt-blacklist "/soc/dsp_apb/dma-controller@32080000"
+
+# Enable:
+setenv fdt-whitelist "/soc/dsp_apb/dma-controller@32080000"
+
+# Save settings, execute
+saveenv
+# After setting via setenv, only one-time configuration is needed after each flashing
+boot
+# Boot into kernel
+```
+**Note: Manually disabling the dsp_dma node is a temporary solution**
+
+When compiling `sample_wakeup`, the output will be placed in the `sample_wakeup/out` directory.
+
+Check whether read-write permissions are available on the target board. You can use the following command to enable read-write access:
+```bash
+mount / -o rw,remount
+```
+Then use adb command to push the entire `sample_wakeup/out` directory via `adb push` to the working directory on the development board, e.g., `/mnt`. The example directory structure will look like this:
+
+```
+sh-5.1# pwd
+/mnt/out
+sh-5.1# ls
+adsp                      hrsc_sdk_demo_lp_to_normal  hrsc_sdk_demo_pipeline4
+hobot_speech_device_test  hrsc_sdk_demo_pipeline0     i2c_control.sh
+hrsc                      hrsc_sdk_demo_pipeline1     lib
+hrsc_sdk_demo_files       hrsc_sdk_demo_pipeline2     x5audio_init.sh
+```
+
+Execute the following:
+```bash
+chmod 777 x5audio_init.sh
+./x5audio_init.sh
+```
+to complete environment deployment. This enables 5 pipeline recording functions and 1 pipeline playback function.
+
+You can perform voice recording tests using the following commands:
+```bash
+arecord -D hw:0,0 -c 4 -f S16_LE -r 16000 ./normal_record.wav   # Raw audio without algorithm processing, 3mic+1ref
+arecord -D hw:0,1 -c 1 -f S16_LE -r 16000 ./asr_record.wav      # Single-channel ASR audio
+arecord -D hw:0,2 -c 2 -f S16_LE -r 16000 ./history_buffer.wav  # 2-channel noise-reduced audio, used for voice wake-up
+arecord -D hw:0,3 -c 4 -f S16_LE -r 16000 ./hisf_lp.wav         # 4-channel low-power noise-reduced audio
+arecord -D hw:0,4 -c 4 -f S16_LE -r 16000 ./hisf_normal.wav     # 4-channel noise-reduced audio, first three channels are mic noise-reduced audio for wake-up,
+                                                                # fourth channel is ASR audio for speech recognition
+aplay -D hw:0,0 test.wav                                        # Supports 2-channel, 48kHz sample rate, 16-bit width audio playback
+```
+
+The pipeline definitions are shown in the figure below. Please note the following two points:
+1. Pipeline 3 does not send data to ALSA; if tested with the `arecord` command, the ALSA framework will time out and return an error to user space after 10 seconds without data.
+2. Pipeline 2 depends on data from the history buffer. Starting Pipeline 2 alone will not configure the I2S driver, causing the ALSA framework to time out after 10 seconds and return an error to user space.
+
+![pipeline](./_static/_images/pipeline.png)
+
+For detailed introduction of pipeline functions, A-core voice wake-up, and low-power sleep/wake-up, please refer to [Voice Sleep Wake-up Example](hifi5_02_sample.html#Voice_Sleep_Wake-up_Example).
+
+### Manual Environment Deployment
+
+1 . The default firmware loading path is: /lib/firmware  
+   Starting from version V1.0.12, Acore packages the firmware into the image.  
+   By default, the flashed image installs the firmware under `/usr/hobot/lib/firmware`. Therefore, execute the following command to add the searchable firmware path:
+```shell
+echo -n "/usr/hobot/lib/firmware" > /sys/module/firmware_class/parameters/path
+```
+
+2 . Set the firmware name. Users can adjust this according to the actual firmware filename before loading:
+```shell
+echo <adsp> > /sys/class/remoteproc/remoteproc0/firmware
+```
+Note: Do not include the angle brackets `<>`. The content within `<>` should be replaced with the actual firmware filename located under `/usr/hobot/lib/firmware`.
+
+3 . Load the firmware:
+```shell
+echo start > /sys/class/remoteproc/remoteproc0/state
+// Testing...
+```
+
+4 . Unload the firmware:
+```shell
+echo stop > /sys/class/remoteproc/remoteproc0/state
+```

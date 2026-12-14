@@ -1,0 +1,206 @@
+# BL2 Configuration File Description
+
+BL2 can perform system settings during the boot phase based on the content of the configuration file, including BL2 feature configurations (watchdog configuration, GPIO configuration), DDR configuration, and eFUSE programming-related settings.
+
+The BL2 configuration file path is:
+```
+device/horizon/x5/board_cfg/soc/bl2_cfg/bl2_cfg.json
+```
+The configuration file packaging tool path is:
+```
+build/tools/bl2_cfg.py
+```
+`bl2_cfg.py` parses the content in `bl2_cfg.json` and packages it into a binary file. This binary is eventually bundled together with U-Boot in the form of an FIP (Firmware Image Package). The script used to generate the U-Boot FIP package is located at:
+```
+build/mk_uboot.sh
+```
+
+## BL2 Feature Configuration
+
+### BL2 Watchdog Configuration
+```
+{
+	"bl2_cfg": {
+		"feature": {
+			"wdt_en": "false",
+			"wtd_timeout": 10,
+			...
+		},
+	},
+	...
+}
+```
+In the configuration file, you can set whether the watchdog is enabled during the BL2 stage and its timeout duration:
+- `wdt_en`: Enables or disables the BL2 watchdog. `false` means disabled, `true` means enabled.
+- `wtd_timeout`: Timeout duration in seconds.
+
+### BL2 GPIO Configuration
+BL2 supports configuring pins as GPIO functions. The default direction is `out`. You can configure high or low level, and configure either a single pin or a continuous group of pins. Up to 40 pins can be configured.
+Currently, pins are distributed across four subsystems: `aon`, `hsio`, `lsio`, and `dsp`.
+Pins within each subsystem may be divided into multiple groups. Subsystems `hsio` and `lsio` have groups `0` and `1`, while the other subsystems only have group `0`.
+Within each group, pin numbering starts from `0`.
+
+#### Single Pin Configuration
+```
+{
+	"bl2_cfg": {
+		"feature": {
+			...
+			"gpio_cfg": {
+				"lsio_0_1": {
+					"value": 1
+				}
+			}
+		}
+	},
+	...
+}
+```
+When configuring, you must specify the subsystem, group, and pin number. For example, `lsio_0_1` indicates that the pin belongs to the lsio subsystem, group 0, pin number 1.
+`value` = 1 means setting this pin to high level, 0 means low level (once configured as GPIO, the pin is by default set to output direction).
+
+#### Continuous Pin Configuration
+```
+{
+	"bl2_cfg": {
+		"feature": {
+			...
+			"gpio_cfg": {
+				"lsio_0_2-31": {
+					"value": 1
+				}
+			}
+		}
+	},
+	...
+}
+```
+For example, `lsio_0_2-31` means pins numbered 2 to 31 in group 0 of the lsio subsystem, all configured to high level.
+
+**Note: Multiple single-pin and continuous-pin configurations can exist under `gpio_cfg`, but the total number of pins cannot exceed 40.**
+
+## DDR Configuration
+```
+{
+	...
+    "ddr": {
+        "detect": {
+            "adc_channel": 2,
+            "adc_map_rules": {
+              "ddr_profile_10": [51, 140],
+              "ddr_profile_11": [151, 240],
+              "ddr_profile_2": [251, 340],
+              "ddr_profile_3": [351, 440],
+              "ddr_profile_1": [451, 540],
+              "ddr_profile_7": [551, 640],
+              "ddr_profile_17": [651, 740],
+              "ddr_profile_18": [751, 840],
+              "ddr_profile_14": [851, 940],
+              "ddr_profile_15": [951, 1040],
+              "ddr_profile_12": [1051, 1140],
+              "ddr_profile_13": [1151, 1240],
+              "reserved_5": [1251, 1340],
+              "reserved_6": [1351, 1440]
+            }
+        },
+        "force": {
+            "force_enable":"false",
+            "ddr_type": "lpddr4",
+            "rank_type": "single",
+            "die_dencity": 1,
+            "alternative": 0
+        },
+        "ecc_enabled": "false",
+        "freq": "default",
+        "diag_test": "false"
+    },
+	...
+}
+```
+This section mainly configures DDR information to adapt to different DDR types. The required configuration includes:
+- ADC map rules for DDR identification
+- DDR type: lpddr4 or lpddr4x
+- DDR rank: single rank or dual rank
+- Density per die: 1: 1GB; 2: 2GB
+- Frequency settings
+- Whether ECC is enabled
+
+There are two methods to configure DDR type, rank, and per-die density:
+- Obtain via ADC detection
+- Force specification in this configuration file
+
+If forcing DDR type, rank, per-die density, and maximum frequency in this configuration file, the following fields must be set:
+- `force_enable`: Set to `true` to indicate forced configuration
+- `ddr_type`: DDR type. Supported values are `lpddr4`, `lpddr4x`
+- `rank_type`: Number of DDR ranks. Supported values are `single`, `dual`
+- `die_dencity`: DDR density per die. 1: 1GB; 2: 2GB
+- `alternative`: DDR Alternative value. This represents other configurations under the same `ddr_type`, `rank_type`, and `die_dencity`, mainly for different ODT configurations from customers with the same specifications. The default is 0, which means using the default ODT configuration.
+- `freq`: DDR maximum frequency. 3200; 3733; 4266
+
+If using ADC detection to determine DDR type, rank, and per-die density, then:
+- `force_enable`: Set to `false` to enable automatic detection via external ADC
+- `adc_channel`: ADC channel used for DDR detection
+- `adc_map_rules`: Mapping relationship between ADC levels and DDR configurations. The `key` in the dictionary represents the DDR configuration file (profile), and the `value` represents the ADC identification range for the current DDR configuration. The first item in the list represents the lower limit of the ADC value for the current DDR configuration, and the second item represents the upper limit. The unit is mV.
+
+**Note:**
+- The `key` format in the dictionary must be `ddr_profile_num` or `reserved_num`, where the trailing `num` must be a decimal number
+
+The mapping between ADC voltage values and DDR configurations is as follows:
+
+| Particle Type | Rank Count | density/CH | Max Frequency | Alternative | profile | ADC Level |
+| -------- | -------- | ---------- | -------- | ---------- | -------- | --------- |
+| LP4      | 1        | 1          |  3200   | 0          | profile_1 | 500mv |
+| LP4      | 2        | 1          |  4266   | 0          | profile_2 | 300mv |
+| LP4X     | 2        | 1          |  4266   | 0          | profile_3 | 400mv |
+| LP4X     | 2        | 1          |  3733   | 0          | profile_7 | 600mv |
+| LP4      | 1        | 1          |  4266   | 0          | profile_10| 100mv |
+| LP4X     | 1        | 1          |  4266   | 0          | profile_11| 200mv |
+| LP4      | 2        | 2          |  4266   | 0          | profile_12| 1100mv |
+| LP4X     | 2        | 2          |  4266   | 0          | profile_13| 1200mv |
+| LP4      | 1        | 2          |  4266   | 0          | profile_14| 900mv |
+| LP4X     | 1        | 2          |  4266   | 0          | profile_15| 1000mv |
+| LP4      | 1        | 1          |  3733   | 0          | profile_17| 700mv |
+| LP4      | 1        | 2          |  4266   | 1          | profile_18| 800mv |
+
+### Remapping ADC Levels and DDR Profiles
+
+Users can reconfigure the mapping between ADC levels and DDR profiles.
+
+For example, if D-Robotics provides a new DDR configuration file profile_19, the customer can replace reserved_5 with profile_19, and profile_19 will activate the 1300 ADC level. That is, when the ADC identifies the 1300 level, it will use the profile_19 configuration to initialize DDR.
+
+```
+...
+              "ddr_profile_19": [1251, 1340],
+...
+```
+
+**Note**
+
+Not all DDR profiles support remapping. The user-configurable levels are as follows:
+
+| Particle Type | Rank Count | density/CH | Max Frequency | Alternative | profile | ADC Level |
+| -------- | -------- | ---------- | -------- | ---------- | -------- | --------- |
+| LP4      | 1        | 1          |  3200   | 0          | profile_1 | 500mv |
+| LP4X     | 2        | 1          |  3733   | 0          | profile_7 | 600mv |
+| LP4      | 1        | 1          |  3733   | 0          | profile_17| 700mv |
+| LP4      | 1        | 2          |  4266   | 1          | profile_18| 800mv |
+| N/A      | N/A      | N/A        |  N/A    | N/A        | N/A       | 1300mv |
+| N/A      | N/A      | N/A        |  N/A    | N/A        | N/A       | 1400mv |
+
+
+
+### Enabling DDR Digital Eye Diagram
+
+The parameter `diag_test` configures whether to enable the DDR digital eye diagram function:
+```
+"diag_test": "false"   # Disable eye diagram function
+"diag_test": "true"    # Enable eye diagram function
+```
+
+**After enabling DDR digital eye diagram via `bl2_cfg`, the only way to exit is to re-flash a U-Boot image containing a `bl2_cfg` with the eye diagram function disabled.**
+
+**Besides being configured in `bl2_cfg`, the DDR digital eye diagram function can also be entered via the kernel reboot command `reboot -m eye -f`. After entering DDR digital eye diagram mode via this command, the chip will automatically exit eye diagram mode upon reboot.**
+
+## eFUSE Configuration
+
+Refer to the [BL2 eFUSE Programming](../../system_component_development/security_development/efuse/efuse_update.html#bl2-update-efuse) section.

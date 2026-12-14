@@ -1,0 +1,414 @@
+# SSF Middleware Development Guide
+
+## Basic Concepts
+
+`SSF` = `SGF` (Smart Graph Framework) + `SMF` (Smart Message Framework, which includes `SIPC`)
+
+Code path: `adsp/ssf`
+
+### SGF
+
+Code path: `adsp/ssf/sgf`
+
+`SGF` is the data routing framework for the audio subsystem (HiFi5 DSP), providing the following functionalities:
+
+1. Audio downlink: each link supports configurable nodes and may include audio effect modules, driver modules, communication modules, etc.
+
+2. Audio uplink: each link supports configurable nodes and may include audio effect modules, driver modules, communication modules, etc.
+
+`SGF` consists of multiple modules:
+
+`Module` is the basic data processing unit in DSP. Any algorithm or driver that processes audio data within a data path can be considered a Module.  
+Definition code path: `adsp/ssf/sgf/ar/src/module.c`  
+Implementation code path: `adsp/ssf/sgf/modules`
+
+`Component` encapsulates Modules and adds a series of components for data routing. A Component serves as a data routing node in the SGF path, capable of receiving and outputting multiple data streams.  
+Header file path: `adsp/ssf/sgf/ar/include/comp.h`
+
+`Data Port` is the input and output interface of a Component, divided into `Input` and `Output`. A Component can have zero or multiple Input/Output Ports, defined according to configuration.  
+Header file path: `adsp/ssf/sgf/ar/include/comp.h`
+
+![Component1](./_static/_images/component1.png)
+
+![Component2](./_static/_images/component2.png)
+
+`Connector` is used to connect Components, responsible for data transfer and controlling the connection/disconnection of paths. It acts as the SGF data connector. Each pair of Components must be connected by one Connector.  
+There are two types: `Connector Base` and `Connector RB`. The former is a basic connector that only passes data pointers; the latter is a Ringbuffer-equipped connector capable of buffering data. It is commonly used for multi-channel input/output and data exchange between tasks with different timing requirements.  
+Header file path: `adsp/ssf/sgf/ar/include/conn.h`
+
+`Graph` represents all Components and their interconnections.  
+Header file path: `adsp/ssf/sgf/ar/include/graph_factory.h`  
+Code path: `adsp/ssf/sgf/conf/src/config_ar_x5.c`
+
+`Trigger` is periodically activated to run the Graph.  
+Typically, Trigger sources can come from hardware: `Timer Interrupt`, `I2S Interrupt`, `DMA Interrupt`.  
+Alternatively, they can originate from the communication middleware, triggered by other cores.
+
+`Zone` is used to partition Components for different tasks, enabling multi-threaded processing for concurrent tasks with different data timing requirements.  
+Theoretically, with *n* Components, up to *n* Zones could exist—each Component in its own Zone—but this would consume significant system resources.  
+In practice, a reasonable approach is to group Components into Zones based on `period_size` and trigger source. Components with the same period size and trigger source should be placed in the same Zone.  
+Practical usage examples:  
+All downlink paths output via "I2S0 TX" with consistent data processing period size and can thus be placed in "Zone 1".  
+All uplink paths input via "I2S1 RX" with consistent data processing period size and can thus be placed in "Zone 2".
+
+![zone](./_static/_images/zone.png)
+
+The Graph construction should follow the principle of "using as few Zones as possible".  
+Defined by the `zone_id` field in the `comp_param` structure.
+
+### SMF
+
+![SMF](./_static/_images/SMF.png)
+
+Code path: `adsp/ssf/smf`
+
+The overall solution is divided into three layers: Communication Layer, Message Dispatch Layer, and Application Service Layer.
+
+1. **Communication Layer Framework (SIPC):**
+   - Encapsulates SIPC Instance to represent a transmission instance, which can have multiple transmission channels (Channel).
+   - A core can have multiple communication instances (Instance).
+   - Encapsulates SIPC Channel to represent a communication channel.
+
+2. **Message Dispatch Layer Framework (dispatcher):**
+   - Provides services for services, without parsing the content of messages. At runtime, the dispatcher runs services; after services generate commands, the dispatcher processes them.
+   - The message dispatcher maintains a message queue and a dispatch thread.
+   - Receives SIPC messages and routes them to the appropriate services for parsing.
+     During message reception, it polls `services->category` and `msg->category` to identify the service using `category_id`.
+   - Runs instructions from `disp->msg_queue` via a persistent thread.
+
+3. **Application Service Layer Framework (services):**
+   - Each application service (Service) interfaces with other application modules (Application).
+   - Supports custom application services.
+   - Application services receive messages from the dispatcher in the message dispatch layer.
+   - Application services can request multiple communication channels (Channel) and use these channels to send messages to different cores.
+   - Multiple services can be registered and linked to the `g_disp` chain.
+
+After service parsing, the following two types of operations are supported:
+
+1. **Control information:** The service parses the message and sends it to the dispatcher for execution via `smf_send_msg_async`.
+
+2. **Pipeline information:** Direct execution of pipeline actions such as `open`, `start`, `trigger`, `terminate`, `set_buf`, `set_param`.  
+   Different services are distinguished by `category_id`.
+
+### SIPC
+
+`SIPC` (Super Inter-Processor Communication) is a component of GUA chip's audio framework—the Smart Messaging Framework (SMF)—designed to encapsulate various IPC (e.g., HB IPC) transport layers and provide a standardized interface for upper layers. This allows the software framework to be decoupled from the underlying multiple IPC implementations.
+
+Because different solutions or vendors may use different IPC methods, or even customized IPC transports, inter-core communication interfaces can become highly fragmented, making software frameworks difficult to maintain and compatible across platforms.
+
+![IPC](./_static/_images/IPC.png)
+
+SIPC is divided into three layers:
+- **SIPC Interface:** Provides a board-level solution to control the creation of Instances and Channels for communication. Implementation is done by the SIPC driver.
+- **SIPC Driver:** Implements the SIPC interface, calling SIPC Channel and SIPC Instance interfaces to create Instances and required Channels.
+- **SIPC Transport:** Implements the SIPC Channel and SIPC Instance interfaces. HB-IPC must implement this layer.
+
+<a id="routing_configuration"></a>
+## Routing Configuration
+
+The routing configuration file is located at `adsp/ssf/sgf/conf/src/config_ar_x5.c`.  
+Using the current voice wake-up routing diagram as an example, the current routing topology is as shown in the `zone` example above.
+
+### Component Configuration Description
+
+```C++
+struct comp_param {
+    uint32_t cuid;
+    char name[16];
+    uint32_t zone_id;
+    uint32_t rate;
+    uint32_t channel;
+    uint32_t bitdepth;
+    uint32_t period;
+    ele_attr_t attr;
+    uint32_t muid;
+    trigger_source_t trigger;
+    data_port_cfg_t in_port;
+    data_port_cfg_t out_port;
+};
+```
+
+1. `uint32_t cuid;`  
+   Component Unique ID, generated using the helper macro `GEN_COMP_UID`.
+
+2. `char name[16];`  
+   Component Name; note the maximum size is 16, so the string must not exceed 15 characters.
+
+3. `uint32_t zone_id;`  
+   Indicates which zone the component belongs to; each zone is processed sequentially by a single thread.
+
+4. `uint32_t rate;`  
+   Sampling rate the component can handle.
+
+5. `uint32_t channel;`  
+   Number of audio channels the component can process.
+
+6. `uint32_t bitdepth;`  
+   Bit depth the component can process.
+
+7. `uint32_t period;`  
+   Number of samples processed per frame (in sample points).
+
+8. `ele_attr_t attr;`  
+   Component attributes:
+```C++
+/**
+ * element attribute enum
+ * which shows element belong to downlink or uplink
+ * and shows whether has thread
+ */
+typedef enum {
+        ELE_ATTR_DL = BIT(0),
+        ELE_ATTR_UL = BIT(1),
+        ELE_ATTR_THREAD = BIT(2),
+        ELE_ATTR_IL = BIT(5),   /* interleaved */
+        ELE_ATTR_NIL = BIT(6),  /* noninterleaved */
+} ele_attr_t;
+```
+
+9. `uint32_t muid;`  
+   Module Unique ID, generated using the `GEN_MOD_UID` macro.
+
+10. `trigger_source_t trigger;`  
+    Specifies which trigger can activate this Component.
+```C++
+typedef enum trigger_source {
+        TRIGGER_I2S0_DMA_TX,
+        TRIGGER_I2S0_DMA_RX,
+        TRIGGER_I2S1_DMA_TX,
+        TRIGGER_I2S1_DMA_RX,
+
+        TRIGGER_APP_START,
+        TRIGGER_APP_WRITE = TRIGGER_APP_START,
+
+        TRIGGER_SOURCE_BUFFER, /* Use source block ringbuffer to trigger process*/
+} trigger_source_t;
+```
+
+11. `data_port_cfg_t in_port;`  
+12. `data_port_cfg_t out_port;`  
+    Input/output ports of the Component, defined using helper macros:
+```C++
+DEF_NONE_PORT       // No port
+DEF_SINGLE_PORT(2)  // Define a port using 2 consecutive channels
+
+// Define multiple ports, each described using the PORT(index, offset, cnt) macro, indicating consecutive channels
+// The first parameter of PORT is port ID, second is starting channel, third is number of channels.
+// (0,0,2) means output ID 1 outputs two channels starting from channel 0 (array starts at 0), i.e., channels 1 and 2.
+DEF_MULTI_PORTS(
+            PORT(0, 0, 2),
+            PORT(1, 2, 4)
+        )
+// PORT_MASK defines discrete channels, e.g., 71 = 1000111 represents outputting channels 1, 2, 3, and 7
+DEF_MULTI_PORTS(
+			PORT_MASK(0, 0, 71),
+			PORT_MASK(1, 0, 71),
+			PORT_MASK(2, 0, 71)
+		)
+```
+
+### Link Relationship Description
+
+A `link` describes the source component cuid, sink component cuid, and port information.
+
+```C++
+struct link_param {
+        uint32_t source_id;
+        uint32_t sink_id;
+        struct {
+                conn_attr_t conn_attr;
+                uint32_t default_status;
+                uint16_t sink_port_id;
+                uint16_t source_port_id;
+        } conn_param;
+};
+```
+Here, component cuid refers to the cuid defined in the Component configuration. `sink_port_id` and `source_port_id` refer to the port IDs defined in the sink and source components, respectively.
+
+### Example
+
+Take pipeline0 for raw audio recording as an example. According to the topology, the pipeline is as follows:
+
+```c++
+static link_param_t capture_links[] = {
+	{
+		.source_id = CUID_I2S_RX,
+		.sink_id = CUID_CAPTURE_DEVICE_SPLITTER,
+		.conn_param = {
+			.conn_attr = CONN_ATTR_BASE,
+			.default_status = CONN_STATUS_LINKED | CONN_STATUS_SWITCH_ON,
+			.source_port_id = PORT_ID(0),
+			.sink_port_id = PORT_ID(0),
+		},
+	},
+	{
+		.source_id = CUID_CAPTURE_DEVICE_SPLITTER,
+		.sink_id = CUID_FE_NORMAL_RECORD,
+		.conn_param = {
+			.conn_attr = CONN_ATTR_RB,
+			.default_status = CONN_STATUS_LINKED,
+			.source_port_id = PORT_ID(1), // Input from source port 1
+			.sink_port_id = PORT_ID(0), // Sent to
+		},
+	},
+};
+```
+
+The involved `Components` are as follows:
+
+```c++
+	{
+		.cuid = CUID_I2S_RX,
+		.name = "i2s-rx",
+		.zone_id = 1,
+		.rate = 16000,
+		.channel = 8, // 1100 1111 from low to high, four mics and two refs; current audio board has 8 channels
+		.bitdepth = PLATFORM_BIT_DEPTH,
+		.period = 256,
+		.attr = ELE_ATTR_UL | ELE_ATTR_IL | ELE_ATTR_THREAD,
+		.muid = MUID_I2S_RX,
+		.trigger = TRIGGER_I2S1_DMA_RX,
+		.in_port = DEF_NONE_PORT,
+		.out_port = DEF_SINGLE_PORT(8),
+	},
+	{
+		.cuid = CUID_CAPTURE_DEVICE_SPLITTER,
+		.name = "cp_splitter",
+		.zone_id = 1,
+		.rate = 16000,
+		.channel = 8,
+		.bitdepth = PLATFORM_BIT_DEPTH,
+		.period = 256,
+		.attr = ELE_ATTR_UL | ELE_ATTR_NIL,
+		.muid = MUID_SPLITTER_2,
+		.trigger = TRIGGER_SOURCE_BUFFER,
+		.in_port = DEF_SINGLE_PORT(8),
+		.out_port = DEF_MULTI_PORTS(
+			PORT_MASK(0, 0, 71), // 0100 0111 3 mics + 1 ref, port 0
+			PORT_MASK(1, 0, 79), // 0100 1111 4 mics + 1 ref, port 1
+			PORT_MASK(2, 0, 71) // currently unused
+		),
+	},
+	{
+		.cuid = CUID_FE_NORMAL_RECORD,
+		.name = "Normal_Record",
+		.zone_id = 1,
+		.rate = 16000,
+		.channel = 5, // 5 audio channels
+		.bitdepth = PLATFORM_BIT_DEPTH,
+		.period = 256,
+		.attr = ELE_ATTR_UL | ELE_ATTR_IL,
+		.muid = MUID_FE_UL_1,
+		.trigger = TRIGGER_I2S1_DMA_RX,
+		.in_port = DEF_SINGLE_PORT(5), // 5 audio channels
+		.out_port = DEF_NONE_PORT,
+	}
+```
+
+## Algorithm Porting Guide
+
+The middleware integrates the Guazai Intelligent Speech Frontend (HISF) algorithms for both low-power and normal-power modes. These algorithms are integrated via two modules and connected into the middleware's routing paths.
+
+### Writing a Module
+
+In the SGF framework, all data processing modules must implement the Module interface to work with the framework. Therefore, the first step in algorithm porting is to implement the data processing module according to the Module interface specification.
+
+```c++
+static struct module_desc mod_hisf_lp = {
+        .mtid = MTID_HISF_LP,
+        .name = "HISF_LP",
+        .ops = {
+                .cmd = hisf_cmd,
+                .process = hisf_process,
+                .stack_size = hisf_get_stackreq,
+                .create = hisf_create,
+        },
+};
+
+common_module_register(mod_hisf_lp);
+```
+
+Mainly implement the `cmd` and `process` interfaces of the module; other interfaces can be implemented as needed.
+
+Place the module under the directory `adsp/ssf/sgf/plugin/src`.  
+The algorithm implementation itself should be placed under `adsp/ssf/algo`.
+
+### Define MTID (Module Type ID)
+
+MTID is an identifier used to distinguish different Modules, represented using 7 bits (0 ~ 127).  
+MTID definitions can be placed in `adsp/ssf/sgf/conf/include/config_common.h`, or stored separately, but must remain consistent between configuration and module code.
+
+```c++
+#define MTID_HISF_LP     (0x45)
+#define MTID_HISF_NORMAL (0x46)
+```
+
+Fill the defined MTID into the Module Description structure.
+
+### Add Files to Makefile
+
+Add the module and related files to the DSP SSF Makefile.  
+The SSF Makefile is located at `adsp/ssf/Makefile`:
+
+```
+MOD_LIB_SRC += mod_hisf_lp.c
+```
+
+### Define CUID/MUID
+
+After algorithm porting, the module must be placed in a Component and configured into the Graph to be invoked.  
+Define the following in `adsp/ssf/sgf/conf/include/config_ar_x5.h`:
+
+```c++
+#define CUID_HISF_LP       GEN_COMP_UID(CTID_BASE, MTID_HISF_LP, 0x1)
+#define CUID_HISF_NORMAL   GEN_COMP_UID(CTID_BASE, MTID_HISF_NORMAL, 0x1)
+
+#define MUID_HISF_LP       GEN_MOD_UID(MTID_HISF_LP, 0x1)
+#define MUID_HISF_NORMAL   GEN_MOD_UID(MTID_HISF_NORMAL, 0x1)
+```
+
+### Configure Graph
+
+Refer to the [Routing Configuration](#routing_configuration) section.
+
+## Communication Between A-core and DSP
+
+Introduction to four ALSA PCM devices:
+1. device0: SMF FE raw —— Raw microphone audio, including echo reference.
+2. device1: SMF FE ASR —— ASR audio after first-stage wake-up, continuous, with a 1-second buffer.
+3. device2: SMF FE history —— Wake-word audio after first-stage wake-up, with a 4-second buffer.
+4. device4: SMF FE hisf normal —— Preprocessed audio in normal power mode, including enhanced audio sent to the wake-up SDK and ASR audio sent to the VAD SDK.
+
+## Debugging Guide
+
+### Log
+
+Basic log printing; log level can be set in `adsp/ssf/sysdeps/xos/include/sys_log_cfg.h`.  
+Modify `SYS_LOG_OUTPUT_LVL` to adjust.
+
+```c++
+#define SYS_LOG_LVL_ASSERT 0
+#define SYS_LOG_LVL_ERROR 1
+#define SYS_LOG_LVL_WARN 2
+#define SYS_LOG_LVL_INFO 3
+#define SYS_LOG_LVL_DEBUG 4
+#define SYS_LOG_LVL_VERBOSE 5
+#define SYS_LOG_LVL_TOTAL_NUM 6
+```
+
+### Backtrace
+
+`xt-addr2line` tool.  
+`xt-addr2line` is a command-line tool used to convert addresses into source code locations. It is typically used to analyze core dump files or stack traces when a program crashes, helping to locate the corresponding source code line and file name. This is very useful in software debugging and troubleshooting.
+
+After sourcing `source env_hf5.sh` in the `adsp` directory, the `xt-addr2line` tool becomes available for code analysis.
+
+For example, when encountering the following error:
+
+![trace](./_static/_images/trace.png)
+
+Use:
+```bash
+xt-addr2line -e output/adsp -fpiC [address]
+```
+to obtain the stack trace information.

@@ -1,0 +1,545 @@
+# ADC Debug Guide
+
+## Overview
+The ADC (Analog-to-Digital Converter) primarily converts received analog signals into digital signals. This controller is suitable for applications such as sensor data acquisition, power monitoring, and environmental monitoring, providing embedded systems with high-precision analog measurement capabilities.
+
+## Features
+- Multi-channel input: Supports 8 independent analog input channels (CH0–CH7), where CH3–CH7 are located near the 40-pin connector on the EVB board; refer to the [ADC Interface](../../quick_start/x5_evb_1_b_user_guide.html#span-id-adc-port-adc-interface) section.
+
+- Flexible configuration: Supports both CPU and DMA modes, each supporting single-shot sampling and continuous sampling.
+
+- User-space interface: Directly read raw voltage values via sysfs nodes, supporting two data acquisition methods: single mode and scan mode.
+
+- Voltage range: 0–1.8V
+
+- Resolution: 10-bit
+
+Note:  
+When the actual voltage exceeds the 0.1V–1.7V range, the ADC sampling accuracy drops significantly. Therefore, it is recommended to keep the measured voltage within 0.1–1.7V.
+
+## Functional Description
+
+### Typical Applications
+Sensor interface: Connects analog-output sensors such as temperature and light sensors.
+
+Battery management: Real-time monitoring of battery voltage for low-battery warnings.
+
+Industrial control: Acquire analog signals to control actuators (e.g., motor speed control).
+
+### Functional Principle
+By sampling and quantizing analog signals (such as voltage) at regular time intervals, the ADC converts continuous analog signals into a series of discrete digital values—commonly known as analog-to-digital conversion.
+
+### Operation Modes
+
+The principle of ADC itself is not complex, but its usage may involve IIO (Industrial Input/Output) and DMA (Direct Memory Access). Here is a brief introduction to each.
+
+- IIO (Industrial Input/Output Interface): Established to unify the management of ADC and DAC devices. Common IIO devices include accelerometers, light sensors, gyroscopes, barometers, and magnetometers. In essence, IIO provides a standardized interface to access sensors that are fundamentally ADC or DAC devices. The IIO subsystem framework includes IIO sysfs, IIO core, IIO drivers, and Cdev. When using ADC, it can be understood that the IIO framework manages the ADC device.
+
+- DMA (Direct Memory Access): A mechanism allowing peripherals to transfer data directly with main memory without CPU intervention, significantly improving data transfer speed. During DMA implementation, a DMA controller is typically used. The CPU only needs to configure the parameters of the DMA controller and hand over control, after which it can continue executing other tasks without involvement in the actual data transfer process.
+
+Single-shot sampling mode: Automatically stops after completing one conversion upon trigger.
+
+Continuous sampling mode: Continuously converts and updates the data register, suitable for real-time monitoring.
+
+If the concepts seem abstract, refer to the [Functional Usage](#functional-usage) section below for clarification.
+
+## Driver Code
+
+### U-Boot
+uboot/drivers/adc/guc_adc.c
+
+DTS configuration located at: uboot/arch/arm/dts/x5.dtsi
+```
+    adc: adc@34190000 {
+        compatible = "guc,igav04a"; /* Defines compatibility property of the ADC device for device matching */
+        status = "okay";
+        /* Defines base address and size of the ADC device registers */
+        reg = <0x34190000 0x10000>,	/*adc*/
+            <0x34180100 0x10>;	/*password*/
+        clocks = <&adcclk>; /* Defines clock source used by the ADC device */
+        clock-names = "adc-clk"; /* Defines clock name for association with the clock source */
+        vref-supply = <&reg_adc_vref_1v8>; /* Defines reference power supply for the ADC device */
+        #io-channel-cells = <1>; /* Defines number of IO channel cells, indicating each IO channel requires one cell to describe */
+        guc,adc-channels = <0 1 2 3 4 5 6 7>; /* Defines list of supported ADC channels */
+        guc,passwd = <12345678>; /* Defines efuse offset to read calibration data from efuse */
+        efuse-offset = <0x74>; /* Defines efuse offset to read calibration data from efuse */
+        #address-cells = <1>; /* Defines number of address cells for child nodes, indicating one cell is used to describe address */
+        #size-cells = <0>; /* Defines number of size cells for child nodes, indicating no cell is used to describe size */
+    };
+```
+
+### Kernel
+
+- Driver Code  
+ADC driver code mainly resides within the kernel.
+
+Driver implementation: kernel/drivers/iio/adc/guc_adc.c
+
+Key functions:
+
+guc_adc_probe(): Device initialization and registration of IIO device.
+
+guc_adc_read_raw(): Handles user-space read requests and returns raw data.
+
+IIO driver code is primarily located here:
+```
+industrialio-core.c
+industrialio-buffer.c
+industrialio-event.c
+```
+IIO sysfs/Cdev provides user-space access and configuration for IIO devices.  
+IIO Core handles allocation, initialization, and registration of IIO devices, triggers, and buffers.  
+
+IIODriver: Device-specific drivers for different IIO devices.  
+Combining with the guc_adc.c file, the call flow is:
+```
+iio_interrupt_trigger_poll
+    ->iio_trigger_poll
+        ->iio_pollfunc_store_time
+            ->guc_adc_trigger_handler
+```
+Thus, the ADC driver is ultimately managed by the IIO framework.
+
+DMA controller code path:
+```
+kernel/drivers/dma/dw-axi-dmac
+.
+├── dw-axi-dmac.h
+├── dw-axi-dmac-platform.c
+└── Makefile
+```
+
+- DTS Configuration Example:
+```
+arch/arm64/boot/dts/hobot/x5.dtsi
+
+adc: adc@34190000 {
+    compatible = "guc,igav04a";
+    status = "disabled";
+    reg = <0x34190000 0x10000>,	/* adc */
+            <0x34180100 0x10>;	/* password */
+    interrupt-parent = <&gic>; /* Defines interrupt parent device as gic (Generic Interrupt Controller) */
+    interrupts = <GIC_SPI 74 IRQ_TYPE_EDGE_RISING>; /* Defines interrupt number and type for the ADC device, here GIC_SPI interrupt 74, rising edge triggered */
+    clocks = <&hpsclks X5_LSIO_ADC_CLK>,<&hpsclks X5_LSIO_ADC_PCLK>; /* Defines clock sources used by the ADC device, including ADC clock and ADC peripheral clock */
+    clock-names = "adc-clk","adc-pclk"; /* Defines clock names for association with clock sources */
+    assigned-clock-rates = <32000000>; /* Defines clock frequency of the ADC device, set to 32,000,000 Hz */
+    /* disable efuse binding by default */
+    nvmem-cells = <&efuse_adc_offset>, <&efuse_adc_trimming>;
+    nvmem-cell-names = "adc-offset", "adc-trimming";
+    vref-supply = <&reg_adc_vref_1v8>; /* Defines reference power supply for the ADC device */
+    #io-channel-cells = <1>; /* Defines number of IO channel cells, indicating each IO channel requires one cell to describe */
+    guc,adc-channels = <0 1 2 3 4 5 6 7>;
+    guc,passwd = <12345678>;
+    #address-cells = <1>;
+    #size-cells = <0>;
+    guc,sample-rate=<50000>; /* Defines sampling rate of the ADC device in Hz */
+    resets = <&socrst LSIO_ADC_RESET>; /* Defines reset signal for the ADC device used for device reset */
+    reset-names = "guc-adc"; /* Defines name of the reset signal */
+};
+```
+
+To use DMA, add the following fields in the ADC DTS configuration:
+```
+dmas = <&axi_dmac 34>;  /* ADC uses DMA channel 34 */
+dma-names = "rx";       /* Defines name of the DMA channel as "rx" */
+```
+By modifying the `guc,sample-rate` field, the sampling frequency can be set in Hz. Default: 50 kHz. In DMA mode, the actual sampling frequency is (guc,sample-rate) * 6. For example, to achieve an actual sampling frequency of 1.56 MHz, set "guc,sample-rate" to 0.26 MHz. Below are examples of configured sample rates in DMA mode and their corresponding actual sampling frequencies:
+```
+guc,sample-rate=<260000>;   # Corresponds to 1.56MHz
+guc,sample-rate=<210000>;   # Corresponds to 1.25MHz
+guc,sample-rate=<130000>;   # Corresponds to 0.78MHz
+guc,sample-rate=<100000>;   # Corresponds to 0.63MHz
+```
+
+Example:
+```
+adc: adc@34190000 {
+    compatible = "guc,igav04a";
+    status = "disabled";
+    reg =   <0x34190000 0x10000>, /* adc */
+            <0x34180100 0x10>;  /* password */
+    interrupt-parent = <&gic>;
+    interrupts = <GIC_SPI 74 IRQ_TYPE_EDGE_RISING>;
+    clocks = <&hpsclks X5_LSIO_ADC_CLK>,<&hpsclks X5_LSICO_ADC_PCLK>;
+    clock-names = "adc-clk","adc-pclk";
+    assigned-clock-rates = <32000000>;
+    /* disable efuse binding by default */
+    nvmem-cells = <&efuse_adc_offset>, <&efuse_adc_trimming>;
+    nvmem-cell-names = "adc-offset", "adc-trimming",
+    vref-supply = <&reg_adc_vref_1v8>;
+    #io-channel-cells = <1>;
+    guc,adc-channels = <0 1 2 3 4 5 6 7>;
+    guc,passwd = <12345678>;
+    #address-cells = <1>;
+    #size-cells = <0>;
+    guc,sample-rate=<160000>;
+    resets = <&socrst LSIO_ADC_RESET>;
+    reset-names =
+    "guc-adc";
+    dmas = <&axi_dmac 34>;
+    dma-names = "rx"
+};
+```
+
+- Kernel Configuration:
+```
+arch/arm64/configs/hobot_x5_soc_defconfig
+
+CONFIG_DW_AXI_DMAC=y /* Must be enabled if DMA is needed; enabled by default */
+CONFIG_IIO=y
+CONFIG_GUC_ADC=y
+```
+
+## Functional Usage
+
+### U-Boot
+In the U-Boot stage, ADC is mainly used for board ID detection. Refer to [Hardware Board ID Overview](../board_bring_up.html#hardware-board-id-overview) for details.
+
+### User-Space Usage
+
+IIO user-space files are generally located at:
+```
+/sys/bus/iio/devices/iio:deviceX/
+/dev/iio:deviceX
+```
+
+#### Non-Continuous Sampling
+Non-continuous sampling uses CPU to read data, also known as single mode. Due to potential data distortion at low sampling rates, it is recommended to set the sampling frequency above 600 kHz to ensure accurate ADC sampling. The non-continuous sampling frequency range is 0–2 MHz.
+
+###### Single Channel
+```
+#in_voltageN_raw represents channel N, e.g., channel 0 here
+cat /sys/bus/iio/devices/iio:device0/in_voltage0_raw
+```
+
+###### Multiple Channels
+```
+#in_voltageN_raw represents channel N
+cat /sys/bus/iio/devices/iio:device0/in_voltage0_raw
+cat /sys/bus/iio/devices/iio:device0/in_voltage1_raw
+cat /sys/bus/iio/devices/iio:device0/in_voltage2_raw
+cat /sys/bus/iio/devices/iio:device0/in_voltage3_raw
+cat /sys/bus/iio/devices/iio:device0/in_voltage4_raw
+cat /sys/bus/iio/devices/iio:device0/in_voltage5_raw
+cat /sys/bus/iio/devices/iio:device0/in_voltage6_raw
+cat /sys/bus/iio/devices/iio:device0/in_voltage7_raw
+```
+
+#### Continuous Sampling - Scan Mode
+
+Continuous sampling supports two modes: DMA mode and CPU mode. Both modes support single-channel and multi-channel reading, and data can be read using either `hexdump` or `iio_readdev`.
+
+##### DMA Mode
+Only available if DTS is properly configured.
+
+###### Single Channel
+- Method 1: Using hexdump
+```
+#in_voltageN_en represents channel N
+echo 1 > /sys/bus/iio/devices/iio\:device0/buffer0/in_voltage0_en
+echo 1 > /sys/bus/iio/devices/iio\:device0/buffer0/enable
+hexdump -d -v /dev/iio\:device0
+
+
+root@buildroot:/userdata# hexdump -d -v /dev/iio\:device0
+0000000   00025   00021   00025   00029   00037   00061   00045   00037
+0000010   00039   00035   00043   00041   00040   00048   00049   00040
+0000020   00046   00053   00044   00049   00045   00053   00041   00045
+0000030   00032   00025   00045   00056   00056   00046   00036   00056
+0000040   00033   00041   00053   00048   00055   00037   00032   00041
+0000050   00046   00049   00049   00060   00044   00036   00045   00048
+0000060   00043   00030   00050   00025   00048   00028   00035   00046
+0000070   00040   00036   00035   00035   00032   00032   00026   00023
+0000080   00044   00032   00033   00041   00028   00040   00040   00056
+0000090   00041   00044   00029   00037   00027   00041   00043   00037
+00000a0   00033   00032   00017   00028   00037   00044   00016   00026
+00000b0   00048   00045   00026   00024   00037   00030   00030   00044
+00000c0   00024   00035   00043   00039   00044   00040   00040   00043
+00000d0   00040   00037   00037   00040   00042   00024   00033   00039
+
+······
+
+
+To disable continuous sampling:
+echo 0 > /sys/bus/iio/devices/iio\:device0/buffer0/enable
+echo 0 > /sys/bus/iio/devices/iio\:device0/buffer0/in_voltage0_en
+
+For other channels: Simply modify the in_voltage0_en field.
+```
+
+- Method 2: Using iio_readdev  
+(iio_readdev download link: http://ftp.cn.debian.org/debian/pool/main/libi/libiio/, select libiio-utils_0.26-2_arm64.deb, extract and place iio_readdev into the system)
+```
+voltageN represents channel N
+iio_readdev -u local: -b 256 -s 0 -T 0 34190000.adc voltage0 | hexdump -d -v
+
+
+
+root@buildroot:/userdata# ./iio_readdev -u local: -b 256 -s 0 -T 0 34190000.adc voltage0 | hexdump -d -v
+WARNING: High-speed mode not enabled
+0000000   00032   00027   00035   00037   00019   00030   00035   00032
+0000010   00028   00026   00028   00024   00008   00030   00024   00028
+0000020   00035   00024   00024   00019   00020   00029   00029   00024
+0000030   00024   00033   00039   00030   00023   00027   00025   00041
+0000040   00030   00024   00032   00036   00030   00023   00025   00036
+0000050   00036   00045   00029   00030   00032   00029   00023   00032
+0000060   00032   00035   00041   00028   00029   00025   00024   00021
+0000070   00029   00021   00026   00035   00036   00021   00035   00030
+0000080   00049   00029   00030   00035   00028   00037   00035   00029
+0000090   00035   00020   00027   00033   00026   00016   00021   00016
+00000a0   00038   00012   00013   00021   00028   00014   00036   00024
+00000b0   00014   00016   00049   00022   00029   00028   00007   00025
+00000c0   00030   00029   00047   00037   00032   00032   00031   00032
+
+······
+
+For other channels: Simply modify the voltage0 field.
+```
+
+###### Multiple Channels
+DMA does not support simultaneous multi-channel reading. Currently, multi-channel DMA reading uses a time-division switching method. The cycle period can be configured as follows (unit: ms, default: 100 ms).
+
+- Method 1: Using hexdump
+```
+echo 50 > /sys/bus/iio/devices/iio\:device0/cycle_period
+echo 1 > /sys/bus/iio/devices/iio\:device0/buffer0/in_voltage0_en
+echo 1 > /sys/bus/iio/devices/iio\:device0/buffer0/in_voltage2_en
+echo 1 > /sys/bus/iio/devices/iio\:device0/buffer0/in_voltage5_en
+echo 1 > /sys/bus/iio/devices/iio\:device0/bbuffer0/enable
+hexdump -d /dev/iio\:device0
+```
+
+- Method 2: Using iio_readdev
+```
+echo 50 > /sys/bus/iio/devices/iio\:device0/cycle_period
+iio_readdev -u local: -b 256 -s 0 -T 0 3419000.adc voltage0 voltage2 voltage5 | hexdump
+```
+
+
+Note: The `cycle_period` file is only created when using DMA mode and is not available in CPU mode.
+
+##### CPU Mode
+Continuous sampling in CPU mode may suffer from data distortion at low sampling rates and buffer overflow during prolonged high-rate sampling (>500 kHz). For optimal performance, it is recommended to fix the CPU speed at 1.5 GHz and set the sampling frequency to 500 kHz.
+
+```
+echo userspace > /sys/devices/system/cpu/cpufreq/policy0/scaling_governor
+echo 1500000 > /sys/devices/system/cpu/cpufreq/policy0/scaling_setspeed
+```
+
+After proper DTS configuration, both single-channel and multi-channel ADC readings are possible, using either `hexdump` or `iio_readdev`.
+
+###### Single Channel
+
+- Method 1: Using hexdump
+```
+For testing channel 0, execute:
+echo 1 > /sys/bus/iio/devices/iio\:device0/buffer0/in_voltage0_en
+echo 1 > /sys/bus/iio/devices/iio\:device0/buffer0/enable
+hexdump -d /dev/iio\:device0
+Output:
+
+root@buildroot:/userdata# hexdump -d /dev/iio\:device0
+0000000   00028   00037   00045   00032   00039   00039   00035   00048
+0000010   00041   00032   00040   00037   00037   00026   00043   00031
+0000020   00044   00035   00039   00030   00026   00027   00025   00041
+0000030   00035   00041   00040   00032   00019   00020   00045   00028
+0000040   00033   00035   00032   00026   00029   00044   00035   00043
+0000050   00036   00039   00033   00035   00040   00032   00049   00040
+0000060   00032   00043   00040   00049   00039   00053   00043   00045
+0000070   00049   00037   00039   00039   00036   00037   00037   00028
+0000080   00041   00032   00024   00035   00035   00033   00032   00045
+0000090   00040   00049   00036   00046   00053   00046   00043   00032
+00000a0   00045   00032   00031   00045   00027   00039   00045   00040
+······
+```
+
+- Method 2: Using iio_readdev
+```
+Use iioreaddev command directly. For channel 0:
+iio_readdev -u local: -b 256 -s 0 -T 0 34190000.adc voltage0 | hexdump -d
+
+For channel 1:
+iio_readdev -u local: -b 256 -s 0 -T 0 34190000.adc voltage1 | hexdump -d
+
+34190000.adc refers to the detected device, derived from:
+
+root@buildroot:/userdata# ./iio_attr -a -s -c
+Using auto-detected IIO context at URI "local:"
+IIO context has 2 devices:
+        iio:device0, 34190000.adc: found 8 scan channels
+        trigger0, 34190000.adc-dev0: found 0 scan channels
+root@buildroot:/userdata#
+
+voltage0: represents channel 0
+
+Output:
+root@buildroot:/userdata# ./iio_readdev -u local: -b 256 -s 0 -T 0 34190000.adc voltage0 | hexdump -d
+WARNING: High-speed mode not enabled
+0000000   00029   00019   00030   00028   00028   00044   00036   00045
+0000010   00043   00045   00044   00024   00035   00029   00035   00037
+0000020   00016   00021   00044   00032   00032   00030   00030   00029
+0000030   00043   00024   00049   00036   00024   00039   00038   00039
+0000040   00037   00036   00030   00048   00049   00045   00046   00039
+0000050   00029   00024   00032   00035   00035   00029   00040   00048
+0000060   00024   00027   00028   00032   00025   00039   00035   00035
+0000070   00043   00035   00040   00048   00036   00044   00048   00048
+0000080   00035   00046   00043   00043   00035   00045   00039   00032
+0000090   00036   00028   00043   00044   00048   00046   00052   00052
+00000a0   00040   00035   00036   00035   00042   00048   00037   00046
+00000b0   00040   00032   00025   00051   00035   00032   00036   00048
+00000c0   00039   00053   00035   00039   00040   00023   00049   00037
+······
+```
+
+###### Multiple Channels
+- Method 1: Using hexdump
+```
+For testing channels 0,1,2:
+echo 1 > /sys/bus/iio/devices/iio\:device0/buffer0/in_voltage0_en
+echo 1 > /sys/bus/iio/devices/iio\:device0/buffer0/in_voltage1_en
+echo 1 > /sys/bus/iio/devices/iio\:device0/buffer0/in_voltage2_en
+echo 1 > /sys/bus/iio/devices/iio\:device0/buffer0/enable
+hexdump -d /dev/iio\:device0
+
+Output:
+
+root@buildroot:/userdata# hexdump -d /dev/iio\:device0
+0000000   00032   00038   00003   00037   00032   00003   00046   00029
+0000010   00003   00030   00041   00003   00039   00053   00003   00032
+0000020   00043   00003   00030   00035   00003   00023   00025   00003
+0000030   00040   00032   00003   00024   00048   00003   00045   00039
+0000040   00003   00039   00045   00003   00039   00047   00003   00052
+0000050   00030   00003   00046   00040   00003   00041   00037   00003
+0000060   00049   00046   00003   00049   00043   00003   00040   00046
+0000070   00003   00037   00044   00003   00040   00041   00003   00048
+0000080   00059   00003   00056   00056   00003   00055   00046   00003
+0000090   00058   00046   00003   00054   00041   00003   00045   00050
+00000a0   00003   00045   00045   00003   00053   00041   00003   00026
+00000b0   00050   00003   00053   00039   00003   00045   00050   00003
+00000c0   00047   00049   00003   00045   00043   00003   00045   00044
+00000d0   00003   00037   00031   00003   00040   00037   00003   00035
+00000e0   00038   00003   00045   00032   00003   00040   00023   00003
+00000f0   00044   00037   00003   00028   00030   00003   00035   00037
+······
+```
+
+- Method 2: Using iio_readdev
+```
+Use iioreaddev command directly. For channels 0,1,2:
+iio_readdev -u local: -b 256 -s 0 -T 0 34190000.adc voltage0 voltage1 voltage2 | hexdump -d
+
+Output:
+
+root@buildroot:/userdata# ./iio_readdev -u local: -b 256 -s 0 -T 0 34190000.adc voltage0 voltage1 voltage2 | hexdump -d
+WARNING: High-speed mode not enabled
+0000000   00048   00040   00003   00039   00044   00003   00044   00046
+0000010   00003   00048   00042   00003   00061   00053   00003   00036
+0000020   00046   00003   00049   00041   00003   00047   00037   00003
+0000030   00044   00045   00003   00050   00056   00003   00061   00061
+0000040   00005   00069   00052   00007   00057   00061   00008   00048
+0000050   00052   00012   00056   00045   00003   00053   00058   00012
+0000060   00045   00043   00003   00049   00045   00003   00043   00041
+0000070   00003   00044   00039   00003   00045   00046   00003   00053
+0000080   00043   00003   00043   00052   00003   00053   00054   00003
+0000090   00058   00055   00003   00060   00049   00003   00057   00048
+00000a0   00003   00040   00040   00003   00039   00045   00003   00040
+00000b0   00048   00008   00040   00044   00003   00037   00033   00003
+00000c0   00048   00043   00003   00050   00056   00003   00039   00039
+00000d0   00003   00049   00025   00003   00045   00061   00005   00047
+```
+
+**Voltage Calculation Formula:**  
+Voltage = Sample Value × (1800 / (2^10)) mV  
+For example, if sample value is 524:  
+Voltage = 524 × (1800 / 1024) = 524 × 1.7578125 = 921.09375 mV
+
+## Common Issues
+Q1: Large fluctuations in sampled values  
+Troubleshooting steps:
+
+Check hardware power stability to ensure analog signals are free from noise.
+
+Take multiple samples and use the average value.
+
+Q2: IIO device not detected  
+Troubleshooting steps:
+
+Confirm kernel configuration `CONFIG_GUC_ADC=y`.
+
+Check whether the ADC node status in DTS is set to "okay".Use `dmesg | grep adc` to check the driver loading log.
+
+Q3: What are the CPU loadings when using single mode and scan mode respectively?  
+The measured data is as follows:  
+- Single mode  
+Single-channel non-continuous sampling consumes almost no CPU, so the CPU loading is nearly 0% in this mode.
+
+- Scan mode  
+- DMA method  
+CPU fixed at 1.5G, CPU utilization (single core)
+
+| Sampling Rate | Actual Sampling Data Count (/s) | CPU loading(%) |
+|:--------------|:-------------------------------|:---------------|
+| 1.25MHz       | 200k                           | 8%             |
+| 0.83MHz       | 138k                           | 5%             |
+| 0.78MHz       | 130k                           | 5%             |
+| 1.79MHz       | 290k                           | 9%             |
+| 0.6MHz        | 100k                           | 4%             |
+
+
+CPU at default 1.2G frequency
+
+| Sampling Rate | Actual Sampling Data Count (/s) | CPU loading(%) |
+|:--------------|:-------------------------------|:---------------|
+| 1.25MHz       | 200k                           | 19%            |
+| 0.83MHz       | 138K                           | 12%            |
+| 0.78MHz       | 130K                           | 12%            |
+| 1.79MHz       | 290k                           | 23%            |
+| 0.6MHz        | 100k                           | 10%            |
+
+- CPU method  
+CPU fixed at 1.5G, DDR fixed at 3200, CPU utilization (single core)
+
+| Sampling Rate | Actual Sampling Data Count (/s) | CPU loading(%) |
+|:--------------|:-------------------------------|:---------------|
+| 500KHz        | 500k                           | 6%             |
+
+
+CPU at default state: 1.2G  
+Sampling at >=300KHz for long durations may cause overflow; not recommended.
+
+Q4: With cycle_period as the variable and CPU fixed at 1.5G, how does CPU loading behave?
+
+At 600KHz sampling rate, DMA method, multi-channel (3 channels), CPU load under different switching time periods
+
+|        | 10ms   | 50ms   | 100ms  |
+|--------|--------|--------|--------|
+| Single Channel | 2-5%   | 2-5%   | 2-5%   |
+| Multi-Channel (3) | 4-6%   | 2-5%   | 3-5%   |
+
+At 900KHz sampling rate, DMA method, multi-channel (3 channels), CPU load under different switching time periods
+
+|        | 10ms   | 50ms   | 100ms  |
+|--------|--------|--------|--------|
+| Single Channel | 4-6%   | 4-6%   | 4-6%   |
+| Multi-Channel | 5-8%   | 4-7%   | 4-7%   |
+
+At 1MHz sampling rate, DMA method, multi-channel (3 channels), CPU load under different switching time periods
+
+|        | 10ms   | 50ms   | 100ms  |
+|--------|--------|--------|--------|
+| Single Channel | 6-7%   | 6-7%   | 6-7%   |
+| Multi-Channel | 5-8%   | 5-8%   | 5-8%   |
+
+At 1.2MHz sampling rate, DMA method, multi-channel (3 channels), CPU load under different switching time periods
+
+|        | 10ms   | 50ms   | 100ms  |
+|--------|--------|--------|--------|
+| Single Channel | 6-8%   | 6-8%   | 6-8%   |
+| Multi-Channel | 7-9%   | 6-8%   | 6-8%   |
+
+At 1.5MHz sampling rate, DMA method, multi-channel (3 channels), CPU load under different switching time periods
+
+|        | 10ms     | 50ms     | 100ms    |
+|--------|----------|----------|----------|
+| Single Channel | 8-10%    | 8-10%    | 8-10%    |
+| Multi-Channel | 12-14%   | 9-11%    | 7-9%     |

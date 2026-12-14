@@ -1,0 +1,286 @@
+# SDIO Usage Guide
+
+## Overview
+
+- X5 supports the SDIO (Secure Digital Input Output) interface, used for high-speed data transmission and peripheral expansion.
+- X5 provides complete hardware support and driver framework for SDIO, supporting multiple transfer modes and protocol versions, allowing connection to various peripherals such as Wi-Fi and Bluetooth modules via standard interfaces.
+
+## Features
+
+- Protocol support: Compatible with SDIO Ver3.0 protocol (including eSDIO).
+- High-speed clock support: The interface supports up to 200 MHz clock input.
+- Multiple transfer modes: Supports 4-line data transmission, including SD High Speed, SDR12, SDR25, SDR50, SDR104, etc. Detailed specifications are as follows:
+
+| Bus Speed Mode          | Maximum Frequency | Signal Voltage | Bus Maximum Performance | Spec. Version |
+|--------------------------|-------------------|----------------|--------------------------|---------------|
+| Default Speed (DS)       | 25MHz            | 3.3V           | 12.5MB/sec              | 1.01          |
+| High Speed (HS)          | 50MHz            | 3.3V           | 25MB/sec                | 1.10          |
+| UHS-I: SDR12             | 25MHz            | 1.8V           | 12.5MB/sec              | 3.01          |
+| UHS-I: SDR25             | 50MHz            | 1.8V           | 25MB/sec                | 3.01          |
+| UHS-I: SDR50             | 100MHz           | 1.8V           | 50MB/sec                | 3.01          |
+| UHS-I: SDR104            | 208MHz           | 1.8V           | 104MB/sec               | 3.01          |
+
+For detailed SDIO protocol documentation, please obtain it from the [SD Association official website](https://www.sdcard.org/downloads/pls/).
+
+## Functional Description
+
+### Typical Applications
+
+The block diagram of the SDIO interface structure is shown below:
+
+![image-20250115-213644](_static/_images/8-SDIO_Debug_Guide_zh_CN/image-20250115-213644.png)
+
+- CLK: Clock signal provided by the host to the SDIO peripheral
+- CMD: Used for sending commands and receiving responses
+  - The host sends control commands (e.g., initialization, configuration, data read/write) to the SDIO peripheral via this line
+  - The peripheral returns command responses to the host via this line
+
+- DATA: Depending on the mode, supports single-line (DATA0) or multi-line (DATA0-DATA3) data transfer
+  - Single-line mode: Only DATA0 is used for data transmission
+  - 4-line mode: DATA0-DATA3 provides higher data transfer rates
+
+Common application scenarios for SDIO include:
+
+- **Bluetooth**: Connect Bluetooth modules via the SDIO interface to enable wireless communication.
+- **Wi-Fi**: Use the SDIO interface to communicate with the main controller, providing wireless local area network (WLAN) connectivity.
+- **4G**: Support 4G modules with SDIO interface for high-speed mobile data communication.
+
+### Functional Principles
+
+- **Protocol Support**:
+  Based on the SDIO Ver3.0 standard, supports full command interface (CMD0~CMD52), and supports eSDIO (Embedded SDIO).
+
+- **Driver Architecture**:
+  The MMC framework in the kernel works together with the SDIO driver to perform the following tasks:
+  - Register and unregister devices using `sdio_register_driver` and `sdio_unregister_driver`.
+  - Parse hardware information from the device tree (DTS), and initialize hardware resources.
+  - Efficiently handle data transmission using interrupt mechanisms and DMA engines.
+
+## Driver Code
+
+### Kernel Driver
+
+By default, SDIO support is enabled at the kernel stage. The SDIO driver is implemented based on the MMC framework, and no additional modifications to the kernel defconfig are required.
+
+#### Driver Interface Description
+
+Driver registration function:
+
+```c
+int sdio_register_driver(struct sdio_driver *drv)
+```
+
+Driver unregistration function:
+
+```c
+void sdio_unregister_driver(struct sdio_driver *drv)
+```
+
+Definition of the sdio_driver structure:
+
+```c
+struct sdio_driver {
+	char *name;
+	const struct sdio_device_id *id_table;
+	int (*probe)(struct sdio_func *, const struct sdio_device_id *);
+	void (*remove)(struct sdio_func *);
+	struct device_driver drv;
+};
+```
+
+#### Device Tree Configuration Guide
+
+Location of SDIO controller DTS: `arch/arm64/boot/dts/hobot/x5.dtsi`
+
+##### Notes for Peripheral Adaptation
+
+- Based on hardware design, confirm whether the SDIO number of the target MMC controller matches the physical address and device type configured in the device tree (DTS).
+- Using X5 EVB as a reference design, the configuration is as follows:
+
+| SDIO Controller | Physical Address | Device Type               |
+| --------------- | ---------------- | ------------------------- |
+| SDIO0           | 0x35040000       | eMMC                      |
+| SDIO1           | 0x35020000       | SD Card                   |
+| SDIO2           | 0x35030000       | Other SDIO devices, typically Wi-Fi cards |
+
+Explanation of commonly used fields:
+- **`non-removable`**: Marks the device as non-removable; hot-plug is not supported after system boot.
+- **`cd-gpios`**: Defines the SD card detection pin.
+- **`broken-cd`**: Disables slot detection functionality.
+- **`no-sd`**: Disables SD card functionality.
+- **`no-mmc`**: Disables eMMC functionality.
+- **`cap-sdio-irq`**: Enables SDIO interrupts.
+- **`clock-frequency`**: Custom operating clock frequency, in Hz.
+
+Key configuration descriptions for different device types:
+
+<span id="eMMC"/> </span>
+
+##### eMMC
+- **Key Attributes**
+  - `non-removable`: Marks the device as non-removable. Note: This configuration causes the system to probe the device on this controller only once during boot.
+- **Operating Modes**: Two common choices:
+  - `cap-mmc-highspeed`: High Speed mode, maximum clock frequency is 52 MHz (limited to 50 MHz on X5 platform).
+  - `mmc-hs200-1_8v`: HS200 mode, maximum clock frequency is 200 MHz.
+- `bus-width`: Data bus width, usually configured as `8`.
+
+<span id="SD"/> </span>
+
+##### SD Card
+
+- **Key Attributes**
+  - `no-mmc` and `no-sdio`: Default DTS configuration for SD cards includes `no-mmc`, `no-sdio` to optimize the probing process.
+  - `broken-cd` and `cd-gpios`:
+    - If the SD card insertion/removal detection interrupt pin is not connected, configure `broken-cd` and remove the `cd-gpios` field; the system will detect slot status via polling.
+    - If there is an insertion/removal detection interrupt pin, configure `cd-gpios` (including polarity) according to actual hardware definition.
+- **Operating Mode**: Configure `sd-uhs-*` or `cap-sd-highspeed` mode as needed; refer to SD or MMC protocol documentation for details.
+- **Voltage Domain Adjustment**:
+  - Default probing voltage for SD cards is 3.3V; high-speed modes (`sd-uhs-*`) require 1.8V IO voltage.
+  - Configuration options:
+    - `uhs-180v-gpio` + `uhs-180v-logic`: Configure GPIO and polarity used to switch SD card slot IO power supply, must match hardware design.
+  - MMC voltage domain switching is controlled by MMC itself; corresponding pinctrl information does not need adjustment.
+
+##### Other SDIO Devices (e.g., Wi-Fi)
+
+- **Key Attributes**
+  - `no-mmc` and `no-sd`: Default DTS configuration for SDIO devices includes `no-mmc`, `no-sd` to optimize the probing process.
+  - `broken-cd`: SDIO devices typically do not require insertion/removal detection interrupts. If needed, configuration is similar to SD cards.
+    - If the Wi-Fi module lacks a Card Detect pin, "broken-cd" must be added.
+    - If power cycling of the Wi-Fi module is required, remove the "non-removable" field so the host performs multiple probes; otherwise, the Wi-Fi module will not be re-probed.
+  - `cap-sdio-irq`: Used to receive interrupts from SDIO devices (e.g., Wi-Fi wake-up).
+- **Operating Mode**: Configure `sd-uhs-*` or `cap-sd-highspeed` mode as needed.
+- **Voltage Domain Adjustment**:
+  - If the default voltage is 3.3V but needs to switch to 1.8V: Refer to SD card configuration method.
+  - If the default voltage is 1.8V:
+    - Remove fields such as `uhs-180v-gpio` and `uhs-180v-logic` to prevent unintended GPIO operations.
+    - Configure `mmc-fixed-voltage`: A special DTS field used to force specifying the IO supply voltage of the MMC controller, defined as "1800" or "3300" to set the corresponding voltage. Example:
+      ```dts
+      mmc-fixed-voltage = <1800>;
+      ```
+
+For full details, refer to the kernel documentation: `Documentation/devicetree/bindings/mmc/mmc-controller.yaml`
+
+### Kernel SDIO Framework Debugging
+
+X5 SDIO interface is based on the kernel MMC framework, and transmission issues can be checked using `Dynamic Debug` and `ftrace` debugging tools.
+
+Below is a brief introduction to the use of `Dynamic Debug` and `ftrace` debugging tools. For more detailed information, please refer to:
+
+1. [Dynamic Debug Linux Official Documentation](https://www.kernel.org/doc/html/v6.1/admin-guide/dynamic-debug-howto.html)
+2. [ftrace Linux Official Documentation](https://www.kernel.org/doc/html/v6.1/trace/ftrace.html)
+
+#### Dynamic Debug Usage Guide
+
+Dynamic debug (specific paths and files to enable can be modified as needed):
+
+```bash
+echo 'file drivers/mmc/core/core.c +p' >/sys/kernel/debug/dynamic_debug/control
+echo 'file drivers/mmc/core/mmc.c +p' >/sys/kernel/debug/dynamic_debug/control
+echo 'file drivers/mmc/core/block.c +p' >/sys/kernel/debug/dynamic_debug/control
+echo 'file drivers/mmc/host/sdhci-of-dwcmshc.c +p' > /sys/kernel/debug/dynamic_debug/control
+echo 'file drivers/mmc/host/sdhci.c +p' > /sys/kernel/debug/dynamic_debug/control
+echo 7 7 7 7 > /proc/sys/kernel/printk
+```
+
+#### <span id="ftrace_guide"/> Ftrace Usage Guide
+
+1. Configure kernel to support Ftrace-related options
+
+	```makefile
+	CONFIG_FTRACE=y
+	CONFIG_FUNCTION_TRACER=y
+	CONFIG_DYNAMIC_FTRACE=y
+	CONFIG_DEBUG_FS=y
+	```
+
+2. After completing kernel configuration, recompile and flash the generated image onto the target device.
+
+3. After loading the driver in the system, begin using ftrace. Taking MMC transfer events as an example:
+
+	```bash
+	cd /sys/kernel/debug/tracing/          # Enter Ftrace working directory
+	echo mmc:mmc_request_start > set_event # Add event mmc_request_start, indicating start of MMC request
+	echo mmc:mmc_request_done >> set_event # Add event mmc_request_done, indicating completion of MMC request
+	echo 0 > tracing_on                    # Disable real-time tracing to prevent recording during initialization
+	echo nop > current_tracer              # Clear previous tracer settings
+	echo > trace                           # Clear trace file to avoid interference in subsequent analysis
+	echo 1 > tracing_on                    # Enable real-time tracing
+	cat /sys/kernel/debug/tracing/trace | grep mmc # View and filter MMC-related events in trace file
+	```
+
+4. Trace File Analysis
+
+	By analyzing events recorded in the trace file, you can examine execution details of MMC requests, including exact timing and parameters of request initiation and completion. Below is a partial example log and its meaning:
+
+	```log
+	kworker/5:1H-152  586.094457: mmc_request_start: mmc0: start struct mmc_request[000000007dc8561b]: cmd_opcode=25 cmd_arg=0xdca8 ....
+		<idle>-0      586.094839: mmc_request_done: mmc0: end struct mmc_request[000000007dc8561b]: cmd_opcode=25 cmd_err=0  ....
+	kworker/0:0H-8    586.094911: mmc_request_start: mmc0: start struct mmc_request[00000000daeefa66]: cmd_opcode=13 cmd_arg=0x10000 ....
+	kworker/0:0H-8    586.094936: mmc_request_done: mmc0: end struct mmc_request[00000000daeefa66]: cmd_opcode=13 cmd_err=0 ....
+	kworker/5:1H-152  586.095231: mmc_request_start: mmc0: start struct mmc_request[000000002e7e251a]: cmd_opcode=6 cmd_arg=0x3200101 ....
+		<idle>-0      586.095258: mmc_request_done: mmc0: end struct mmc_request[000000002e7e251a]: cmd_opcode=6 cmd_err=0 ....
+	kworker/5:1H-152  586.095866: mmc_request_start: mmc0: start struct mmc_request[000000001e3cd0e1]: cmd_opcode=13 cmd_arg=0x10000 ....
+		<idle>-0      586.095889: mmc_request_done: mmc0: end struct mmc_request[000000001e3cd0e1]: cmd_opcode=13 cmd_err=0 ....
+	```
+- **Timestamps**: 586.094457 and 586.094839 are the time points (in seconds) when the events occurred.
+- **Process Name**: For example, kworker/5:1H-152 indicates the kernel thread handling the event.
+- **Event Types**:
+  - **mmc_request_start**: Indicates initiation of an MMC request, including specific request parameters (e.g., cmd_opcode=25, cmd_arg=0xdca8).
+  - **mmc_request_done**: Indicates completion of an MMC request, recording execution results (e.g., cmd_err=0 means no error, bytes_xfered=45056 means 45056 bytes transferred).
+  - **Associated Requests**: Each request can be uniquely identified by struct mmc_request[000000007dc8561b].
+
+#### MMC Controller Configuration and Runtime Parameters
+
+Use the following command to view configuration and runtime parameters of the MMC controller (using `mmc2` as an example):
+
+```bash
+cat /sys/kernel/debug/mmc2/ios
+clock:          200000000 Hz
+actual clock:   200000000 Hz
+vdd:            21 (3.3 ~ 3.4 V)
+bus mode:       2 (push-pull)
+chip select:    0 (don't care)
+power mode:     2 (on)
+bus width:      2 (4 bits)
+timing spec:    6 (sd uhs SDR104)
+signal voltage: 1 (1.80 V)
+driver type:    0 (driver type B)
+```
+Parameter explanation:
+- `clock`: Clock frequency configured for the MMC controller (200 MHz).
+- `actual clock`: Actual operating clock frequency (200 MHz).
+- `vdd`: Power supply voltage range (3.3 ~ 3.4 V).
+- `bus mode`: Bus mode (2: push-pull).
+- `chip select`: Chip select mode (0: irrelevant).
+- `power mode`: Power mode (2: on).
+- `bus width`: Bus width (4 bits).
+- `timing spec`: Transfer mode (SDR104).
+- `signal voltage`: Signal voltage (1.8 V).
+- `driver type`: Driver type (Type B).
+
+### SDIO Device Debugging
+
+- Please refer to the driver source code provided by the device manufacturer, enabling built-in debugging options for compilation and debugging.
+- For Wi-Fi SDIO device debugging, refer to [WIFI_Driver_Debug_Guide](../driver_develop_guide/33-WIFI_Driver_Debug_Guide.html).
+
+## Common Issues
+
+### 1. Unable to Recognize SDIO Device
+- **Device Tree Check**: Confirm that the SDIO interface status is configured as `okay`.
+- **Clock Configuration Check**: Ensure clock frequency and mode configurations are correct.
+
+### 2. Card Operating Mode Does Not Match Expectation  
+- **DTS Configuration Check**: Verify the target operating mode configuration in the device tree (e.g., voltage domain).
+- **Hardware Support Check**: Ensure hardware provides the required IO voltage for the target mode.
+
+### 3. Controller Not Initialized
+
+- **Initialization Confirmation**: Check the `/sys/kernel/debug/mmc[x]` directory to confirm the number of initialized MMC controllers.
+
+#### Notes
+- If SDIO0 is configured as `status="disabled"` and SDIO1 as `status="okay"` in the DTS:
+  - In `/sys/kernel/debug`, SDIO1 will be enumerated as `mmc0`, and so on.
+- Use the following command to check the initialization status of the corresponding SDIO controller:
+	```bash
+	cat /sys/firmware/devicetree/base/soc/hsio_apb/sdhci@xxx/status
+	```

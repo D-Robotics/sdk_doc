@@ -1,0 +1,527 @@
+# IO-Domain Debug Guide
+
+## IO-Domain Overview
+
+In embedded systems, a voltage domain refers to a power supply region that provides a specific voltage to a portion of hardware or circuitry. A system may contain multiple voltage domains, each providing different voltages according to the requirements of different modules. These voltage domains are typically managed and controlled by different modules or subsystems.
+
+<font color=red> Note:</font>
+- **Voltage Domain Configuration**: If the external hardware design uses a 3.3V voltage domain, the IO-Domain must be configured to 3.3V; if the external voltage domain is 1.8V, the IO-Domain must be configured to 1.8V.
+- **Voltage Mismatch Issues**: If the external voltage domain is 3.3V but the IO-Domain is configured as 1.8V, it may damage the chip; if the external voltage domain is 1.8V but the IO-Domain is set to 3.3V, the relevant module may fail to operate properly.
+
+## IO-Domain Characteristics
+
+In chips, power management is typically divided according to different functional domains, with each domain managing power based on its specific needs:
+
+- **AON (Always On) Power Domain**: This power domain ensures always-on operation, maintaining basic functions (e.g., wake-up and time tracking) even when the device is in sleep mode.
+- **DSP (DSP Subsystem) Power Domain**: Manages power for the Digital Signal Processor (DSP) subsystem. The DSP is a dedicated hardware module for processing digital signals such as audio, video, and voice recognition, commonly used in multimedia applications.
+- **SOC (System on Chip) Power Domain**: Manages overall chip-level power, including main controllers, buses, and other fundamental functional modules.
+- **CPU (CPU Subsystem) Power Domain**: Controls power for the CPU subsystem, where the CPU performs most computational tasks.
+- **BPU (BPU Subsystem) Power Domain**: The BPU (Neural Processing Unit or AI Processing Unit) handles artificial intelligence (AI) and machine learning (ML) related tasks.
+- **DDR (DDR Subsystem) Power Domain**: Manages power for Dynamic Random Access Memory (DDR), which is used for system data access and typically consumes significant power.
+- **VIDEO (Video Subsystem) Power Domain**: Supplies power to video processing modules, including decoding, encoding, and display functions.
+- **GPU (GPU Subsystem) Power Domain**: Manages power for the Graphics Processing Unit (GPU), primarily used for graphics rendering, image processing, and compute acceleration in graphics-intensive applications.
+- **ISP (ISP Subsystem) Power Domain**: Manages power for the Image Signal Processor (ISP), which processes raw image data from camera sensors, performing filtering, noise reduction, white balance, and other image enhancements.
+
+## Functional Description
+
+### Typical IO-Domain Applications
+
+In chips, device trees are typically used to configure IO-Domains. However, the IO-Domain used by different pins is closely related to the hardware schematic. Refer to the schematic below for AON GPIO power domain configuration:
+
+![io-IO_DOMAIN_AON](_static/_images/12-IO-DOMAIN_Debug_Guide_zh_CN/IO_DOMAIN_AON.png)
+
+In the device tree, the AON Domain corresponds to the AON_GPIO_XX pins shown in the schematic above, configured as follows:
+
+```shell
+/* AON_GPIO 0-7 */
+	aon_gpio_0: aon_gpio_0 {
+		horizon,pins = <
+			AON_GPIO0_PIN0	INVALID_PINMUX	BIT_OFFSET0		MUX_ALT0	&pconf_input_en_1v8
+		>;
+	};
+
+	aon_gpio_1: aon_gpio_1 {
+		horizon,pins = <
+			AON_GPIO0_PIN1	INVALID_PINMUX	BIT_OFFSET0		MUX_ALT0	&pconf_input_en_1v8
+		>;
+	};
+
+	pconf_input_en_1v8: pconf-input-en-1v8 {
+		input-enable;
+		power-source = <HORIZON_IO_PAD_VOLTAGE_1V8>;
+		drive-strength = <3>;
+	};
+```
+
+This code describes the configuration of multiplexed AON_GPIO (Always On GPIO) pins and their associated power domain:
+
+- `aon_gpio_0` and `aon_gpio_1` are aliases defined for two GPIO pins, corresponding to physical pins AON_GPIO0_PIN0 and AON_GPIO0_PIN1.
+- `horizon,pins` is an attribute defining configuration information for each pin.
+- `AON_GPIO0_PIN0` and `AON_GPIO0_PIN1`: These are physical GPIO pin identifiers defined in the device tree.
+- `INVALID_PINMUX`: Indicates that the default pin multiplexing configuration is invalid or not set. Pin multiplexing is typically used to assign a pin function such as input, output, UART, SPI, etc.
+- `BIT_OFFSET0`: Specifies the bit offset of the pin, indicating its position within a register or memory, often used for bitmask operations.
+- `MUX_ALT0`: Indicates the selected pin multiplexing option. MUX_ALT0 configures the pin to a specific alternate function.
+- `&pconf_input_en_1v8`: A reference to another node defined in the device tree, `pconf-input-en-1v8`, indicating the 1.8V input-enable power configuration for this pin.
+
+The `pinmux-func` node `pconf_input_en_1v8` defines the power configuration and drive strength:
+
+- `input-enable`: Enables input functionality, meaning the pin operates as an input.
+- `power-source` = <HORIZON_IO_PAD_VOLTAGE_1V8>: Specifies the pin's power supply voltage as 1.8V, indicating it requires 1.8V to operate correctly.
+- `drive-strength` = <3>: Sets the drive strength. Drive strength refers to the current the pin can provide when driving a signal. The typical output current levels corresponding to drive strength settings are shown in the tables below:
+
+IOL Low Level Output Current @VOL (max) = 0.125*VDDIO
+
+| DS   (Drive Strength) | Typical Current | Unit |
+|:---------------------:|:---------------:|------|
+|         0b0000        |       3.8       | mA   |
+|         0b0001        |       5.7       | mA   |
+|         0b0010        |       7.5       | mA   |
+|         0b0011        |       9.4       | mA   |
+|         0b0100        |      11.3       | mA   |
+|         0b0101        |      13.2       | mA   |
+|         0b0110        |      15.0       | mA   |
+|         0b0111        |      16.9       | mA   |
+|         0b1000        |      18.8       | mA   |
+|         0b1001        |      20.7       | mA   |
+|         0b1010        |      22.6       | mA   |
+|         0b1011        |      24.4       | mA   |
+|         0b1100        |      26.3       | mA   |
+|         0b1101        |      28.2       | mA   |
+|         0b1110        |      30.0       | mA   |
+|         0b1111        |      31.9       | mA   |
+
+IOH High Level Output Current @VOH (min) = 0.75*VDDIO
+
+| DS   (Drive Strength) | Typical Current | Unit |
+|:---------------------:|:---------------:|------|
+|         0b0000        |       5.3       | mA   |
+|         0b0001        |       7.9       | mA   |
+|         0b0010        |      10.6       | mA   |
+|         0b0011        |      13.2       | mA   |
+|         0b0100        |      15.8       | mA   |
+|         0b0101        |      18.5       | mA   |
+|         0b0110        |      21.1       | mA   |
+|         0b0111        |      23.7       | mA   |
+|         0b1000        |      26.3       | mA   |
+|         0b1001        |      29.0       | mA   |
+|         0b1010        |      31.6       | mA   |
+|         0b1011        |      34.2       | mA   |
+|         0b1100        |      36.9       | mA   |
+|         0b1101        |      39.5       | mA   |
+|         0b1110        |      42.1       | mA   |
+|         0b1111        |      44.7       | mA   |
+
+### IO-Domain Functional Principle
+
+GPIO multiplexing configuration and IO-DOMAIN settings in the device tree must both be handled through the pinctrl subsystem. In `Pinctrl_select_state`, electrical property configurations are completed using `pinconf_apply_setting`. The detailed kernel call flow is illustrated in the diagram below:
+
+![io-domain_flow_chart](_static/_images/12-IO-DOMAIN_Debug_Guide_zh_CN/io-domain_work_EN.png)
+
+### IO-Domain Operation Flow
+
+In driver implementation, the IO Domain process can be summarized in the following steps:
+
+**1. Pin Configuration**
+
+- The device tree is written based on the hardware schematic, allowing the driver to read pin configurations. Each pin has a set of associated parameters, including multiplexing functions (e.g., GPIO, UART, SPI), voltage settings (e.g., 1.8V, 3.3V), and other electrical characteristics.
+
+```shell
+horizon,pins = < AON_GPIO0_PIN0 INVALID_PINMUX BIT_OFFSET0 MUX_ALT0 &pconf_input_en_1v8 >;
+```
+The above device tree configuration specifies that pin AON_GPIO0_PIN0 is multiplexed as MUX_ALT0 (GPIO function) and operates at 1.8V (via &pconf_input_en_1v8).
+
+**2. IO Domain Initialization**
+
+- In the driver, the `horizon_pinctrl_probe` function reads the device tree configuration and initializes the relevant pins and hardware resources. At this stage, the driver allocates resources for each pin, configures registers, and sets electrical parameters.
+
+```shell
+ret = horizon_pinctrl_parse_gpio_bank(pdev, ipctl);
+```
+
+**3. Power Management and Electrical Settings**
+
+- The driver manages the electrical characteristics of pins (e.g., voltage and current) by manipulating IO Domain control registers. The `horizon_pin_power_source` function sets the appropriate voltage source based on input flags:
+
+```shell
+if (flags == HORIZON_IO_PAD_VOLTAGE_IP_CTRL) {
+    val |= MS_BIT_CTRL;
+}
+```
+
+**4. Pin Direction Control (Input/Output)**
+
+- After configuring the electrical properties, the driver sets the pin direction (input or output) as needed. `horizon_gpio_set_direction` controls the pin's operational mode:
+
+```shell
+ret = horizon_gpio_set_direction(pctldev, pin, true, arg);
+```
+
+**5. Pin Multiplexing**
+
+- Through device tree and driver configuration, the system can assign a pin to different peripheral functions. Multiplexing allows switching between functions (e.g., GPIO or UART) by setting the MUX_ALT register.
+
+```shell
+pinmux_enable_setting(const struct pinctrl_setting *setting)
+```
+
+## Driver Code
+
+### Kernel Space
+
+#### Code Location
+```bash
+drivers/pinctrl/hobot/ # Source directory for pinctrl driver code
+include/linux/platform_data/pinctrl-single.h # Header file for pinctrl driver
+```
+
+#### IO-Domain DTS
+
+Pinctrl-related definitions are located in `arch/arm64/boot/dts/hobot/pinmux-func.dtsi` within the BSP source package's kernel folder.
+
+Since IO-Domain is implemented under the pinctrl-single framework, its DTS structure is similar to standard pinctrl configurations. All module configurations for 1.8V and 3.3V are already listed in the IO-Domain DTS and generally do not require modification—select the appropriate configuration based on actual requirements during development.
+
+```shell
+	pconf_bias_disabled_ds2_1v8: pconf-bias-disabled-ds2-1v8 {
+		bias-disable;
+		power-source = <HORIZON_IO_PAD_VOLTAGE_1V8>;
+		drive-strength = <2>;
+	};
+```
+
+```shell
+	pinctrl_enet: enetgrp {
+		horizon,pins = <
+			HSIO_ENET_MDC		HSIO_PINMUX_1	BIT_OFFSET30	MUX_ALT0	&pconf_bias_disabled_ds2_1v8
+			HSIO_ENET_MDIO		HSIO_PINMUX_1	BIT_OFFSET28	MUX_ALT0	&pconf_bias_disabled_ds2_1v8
+			HSIO_ENET_TXD_0		HSIO_PINMUX_1	BIT_OFFSET26	MUX_ALT0	&pconf_bias_disabled_ds2_1v8
+			HSIO_ENET_TXD_1		HSIO_PINMUX_1	BIT_OFFSET24	MUX_ALT0	&pconf_bias_disabled_ds2_1v8
+			HSIO_ENET_TXD_2		HSIO_PINMUX_1	BIT_OFFSET22	MUX_ALT0	&pconf_bias_disabled_ds2_1v8
+			HSIO_ENET_TXD_3		HSIO_PINMUX_1	BIT_OFFSET20	MUX_ALT0	&pconf_bias_disabled_ds2_1v8
+			HSIO_ENET_TXEN		HSIO_PINMUX_1	BIT_OFFSET18	MUX_ALT0	&pconf_bias_disabled_ds2_1v8
+			HSIO_ENET_TX_CLK	HSIO_PINMUX_1	BIT_OFFSET16	MUX_ALT0	&pconf_bias_disabled_ds2_1v8
+			HSIO_ENET_RX_CLK	HSIO_PINMUX_1	BIT_OFFSET14	MUX_ALT0	&pconf_bias_disabled_ds2_1v8
+			HSIO_ENET_RXD_0		HSIO_PINMUX_1	BIT_OFFSET12	MUX_ALT0	&pconf_bias_disabled_ds2_1v8
+			HSIO_ENET_RXD_1		HSIO_PINMUX_1	BIT_OFFSET10	MUX_ALT0	&pconf_bias_disabled_ds2_1v8
+			HSIO_ENET_RXD_2		HSIO_PINMUX_1	BIT_OFFSET8	MUX_ALT0	&pconf_bias_disabled_ds2_1v8
+			HSIO_ENET_RXD_3		HSIO_PINMUX_1	BIT_OFFSET6	MUX_ALT0	&pconf_bias_disabled_ds2_1v8
+			HSIO_ENET_RXDV		HSIO_PINMUX_1	BIT_OFFSET4	MUX_ALT0	&pconf_bias_disabled_ds2_1v8
+			HSIO_ENET_PHY_CLK	HSIO_PINMUX_1	BIT_OFFSET2	MUX_ALT0	&pconf_bias_disabled_ds2_1v8
+		>;
+	};
+```
+
+**pinctrl_enet: enetgrp**
+
+- **pinctrl_enet** is a pin control configuration group, named `enetgrp`, used to define pin settings for Ethernet-related functions.
+- **horizon,pins** = < ... >:
+  - **Pin Names**: e.g., HSIO_ENET_MDC, HSIO_ENET_MDIO, HSIO_ENET_TXD_0, etc.
+  - **Multiplexing Group**: e.g., HSIO_PINMUX_1, indicating the hardware resource group for pin multiplexing.
+  - **Bit Offset**: e.g., BIT_OFFSET30, specifying the register offset for pin control.
+  - **Multiplexing Mode**: e.g., MUX_ALT0, indicating the alternate function mode.
+  - **Configuration Reference**: e.g., &pconf_bias_disabled_ds2_1v8, referencing electrical property settings such as bias disable and drive strength.
+
+The voltage domain parsing in the device tree is further detailed here. The `pconf_bias_disabled_ds2_1v8` node is defined as:
+
+```shell
+	pconf_bias_disabled_ds2_1v8: pconf-bias-disabled-ds2-1v8 {
+		bias-disable;
+		power-source = <HORIZON_IO_PAD_VOLTAGE_1V8>;
+		drive-strength = <2>;
+	};
+```
+
+- **pconf_bias_disabled_ds2_1v8**: A device tree node defining power and drive characteristics for hardware pins. This may be a shared configuration used across multiple pins or modules.
+- **bias-disable**: Disables electrical bias (e.g., pull-up/down resistors), leaving the pin in a high-impedance or floating state.
+- **power-source**: Specifies the pin's supply voltage. `HORIZON_IO_PAD_VOLTAGE_1V8` indicates 1.8V.
+- **drive-strength**: Defines the pin's drive strength, i.e., its current-driving capability.
+
+<font color=red> Remark:</font>
+Refer to **《X5 PIN SW Reg.xlsx》** for detailed electrical property configurations.
+
+| RW | [30]    | hsio_enet_rxd_3_pu | 0x0 | hsio_enet_rxd_3   pull up enable:      1: pull up enable;      0: pull up disable;                                                     |
+|----|---------|--------------------|-----|----------------------------------------------------------------------------------------------------------------------------------------|
+| RW | [29]    | hsio_enet_rxd_3_pd | 0x0 | hsio_enet_rxd_3   pull down enable:      1: pull down enable;      0: pull down disable;                                               |
+| RW | [28:25] | hsio_enet_rxd_3_ds | 0x8 | hsio_enet_rxd_3   driving selector;                                                                                                    |
+| RW | [24]    | hsio_enet_rxd_3_st | 0x0 | hsio_enet_rxd_3;   Schmitt trigger enable.       1: enables Schmitt trigger input function;      0: no Schmitt trigger input function; |
+
+This document provides detailed register bit configurations for various GPIOs. Each row represents a specific bit or bit range in a register, including:
+
+- **Access Type (RW/RSV)**: Whether the bit is readable/writable.
+- **Bit Width or Range [Start:End]**: Position of the bit(s) in the register.
+- **Configuration Name**: Function description (e.g., pull-up enable).
+- **Default Value**: Reset or initial value of the bit(s).
+- **Description**: Detailed behavior impact, such as pull-up/down, Schmitt trigger, or drive strength.
+
+#### Driver Call Example Code
+
+Same as pinctrl usage: the driver first looks up the corresponding pinctrl state via `pinctrl-names`, then switches to that state. See the **Functional Principle** section for the full call flow.
+
+```c
+static int hobot_pinctrl_probe(struct platform_device *pdev)
+{
+    ...
+    g_xxx_dev->pinctrl = devm_pinctrl_get(&pdev->dev);
+    if (IS_ERR(g_xxx_dev->pinctrl)) {
+        dev_warn(&pdev->dev, "pinctrl get none\n");
+        g_xxx_dev->pins_voltage = NULL;
+    }
+    ...
+        /* Lookup state by pinctrl-names */
+        g_xxx_dev->pins_voltage = pinctrl_lookup_state(g_xxx_dev->pinctrl,
+                "xxx_voltage_func");
+    if (IS_ERR(g_xxx_dev->pins_voltage)) {
+        dev_info(&pdev->dev, "xxx_voltage_func get error %ld\n",
+                PTR_ERR(g_xxx_dev->pins_voltage));
+        g_xxx_dev->pins_voltage = NULL;
+    }
+    ...
+        /* Select state */
+        if (g_xxx_dev->pins_voltage) {
+            ret = pinctrl_select_state(g_xxx_dev->pinctrl, g_xxx_dev->pins_voltage);
+            if (ret) {
+                dev_info(&pdev->dev, "xxx_voltage_func set error %d\n", ret);
+            }
+        }
+    ...
+}
+```
+
+## Functional Usage
+
+### User Space
+
+Following the **《X5 PIN SW Reg.xlsx》** document, here is an example of configuring HSIO_ENET_RX_CLK (i.e., HSIO_GPIO0_PIN08) as an output GPIO.
+
+**1. Set HSIO_GPIO0_PIN08 to output mode:**
+
+- Read the value of register GPIO_SWPORTA_DDR (address 0x35060004)
+- Set bit8 of register GPIO_SWPORTA_DDR to 1 to configure the pin as output.
+
+```shell
+devmem 0x35060004  # Read register 0x35060004
+devmem 0x35060004 32 0xxxxxxxxx  # Write to register 0x35060004, set bit8 to 0x1
+```
+
+**2. Set HSIO_ENET_RX_CLK output level:**
+
+- Read the value of register GPIO_SWPORTA_DR (address 0x35060000).
+- Set bit8 of register GPIO_SWPORTA_DR to 1 (high) or 0 (low).
+
+```shell
+devmem 0x35060000  # Read register 0x35060000
+devmem 0x35060000 32 0xxxxxxxxx  # Write to register 0x35060000, set bit8 to desired level (0 or 1)
+```
+
+**3. Set HSIO_ENET_RX_CLK output level:**
+
+- Read the value of register hsio_pin_ctrl_1 (address 0x35050018).
+- Set bits [4:1] of register hsio_pin_ctrl_1 to 0x2 to configure drive strength to 7.5mA/10.6mA (exact mapping depends on hardware documentation).
+
+```shell
+devmem 0x35050018  # Read register 0x35050018
+devmem 0x35050018 32 0xxxxxxxxx  # Write to register 0x35050018, set bits [4:1] to 0x2
+```
+
+**4. Set pin to GPIO function mode:**
+
+- Read the value of register hsio_pinmux_ctl_1 (address 0x3505005c).
+- Set bits [15:14] of register hsio_pinmux_ctl_1 to 0x2 to assign the pin to GPIO function.
+
+```shell
+devmem 0x3505005c  # Read register 0x3505005c
+devmem 0x3505005c 32 0xxxxxxxxx  # Write to register 0x3505005c, set bits [15:14] to 0x2
+```
+
+### <span id="IO_domain_uboot"/>Uboot Space
+
+Pinctrl driver is already implemented in U-Boot, with usage consistent with the kernel. Configuration is done via device tree. This section demonstrates how to modify the device tree in U-Boot and use commands to inspect IO-Domain registers.
+
+#### Code Location
+
+```bash
+/uboot/arch/arm/dts/pinmux-func.dtsi  # U-Boot device tree pinctrl multiplexing definitions
+/uboot/arch/arm/dts/x5.dtsi  # U-Boot device tree node references
+```
+
+#### IO-Domain DTS
+
+Custom "power-source" macros are used as configuration options:
+
+```dts
+...
+	pconf_drv_pu_3v3_max: pconf-dev-pu-max-high {
+		bias-pull-up;
+		power-source = <HORIZON_IO_PAD_VOLTAGE_3V3>;
+		drive-strength = <15>;
+	};
+
+	pconf_drv_pu_1v8_max: pconf-dev-pu-max-low {
+		bias-pull-up;
+		power-source = <HORIZON_IO_PAD_VOLTAGE_1V8>;
+		drive-strength = <15>;
+	};
+...
+
+	pinctrl_uart7: uart7grp {
+		horizon,pins = <
+			LSIO_UART7_RX	LSIO_PINMUX_3	BIT_OFFSET4		MUX_ALT0 &pconf_drv_pu_1v8_max
+			LSIO_UART7_TX	LSIO_PINMUX_3	BIT_OFFSET6		MUX_ALT0 &pconf_drv_pu_1v8_max
+			LSIO_UART7_CTS	LSIO_PINMUX_3	BIT_OFFSET8		MUX_ALT0 &pconf_drv_pu_1v8_max
+			LSIO_UART7_RTS	LSIO_PINMUX_3	BIT_OFFSET10	MUX_ALT0 &pconf_drv_pu_1v8_max
+		>;
+	};
+...
+```
+
+### DTS Configuration During Driver Call
+
+First, define the hardware's voltage domain configuration in the DTS. For example, configure I2C to 1.8V:
+
+```dts
+	pinctrl_i2c1: i2c1grp {
+		horizon,pins = <
+			LSIO_I2C1_SCL  LSIO_PINMUX_2 BIT_OFFSET20  MUX_ALT0 &pconf_drv_pu_1v8_max
+			LSIO_I2C1_SDA  LSIO_PINMUX_2 BIT_OFFSET22  MUX_ALT0 &pconf_drv_pu_1v8_max
+		>;
+	};
+```
+
+The U-Boot device tree is largely consistent with the kernel's. Pinctrl is used to configure pin multiplexing and electrical properties. The `pinctrl_i2c1` node defines pin configurations for the I2C1 peripheral.
+
+- **horizon,pins**: Defines I2C1-related pin configurations.
+- **LSIO_I2C1_SCL**: I2C1 clock pin (SCL).
+- **LSIO_I2C1_SDA**: I2C1 data pin (SDA).
+- **LSIO_PINMUX_2**: Specifies the pin multiplexing group.
+- **BIT_OFFSET20** and **BIT_OFFSET22**: Register bit offsets for the pins.
+- **MUX_ALT0**: Configures the pins for I2C function.
+- **&pconf_drv_pu_1v8_max**: References an external configuration node defining electrical properties such as pull-up and drive voltage.
+
+Similar to pinctrl usage, drivers reference the required IO-Domain configuration in their own DTS. For I2C1:
+
+```shell
+	i2c1: i2c@340c0000 {
+	    compatible = "snps,designware-i2c";
+		status = "okay";
+		reg = <0x340c0000 0x10000>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		#clock-names = "i2c-clk";
+		pinctrl-names = "default";
+		pinctrl-0 = <&pinctrl_i2c1>;
+	};
+```
+
+This node describes the I2C1 peripheral, providing base address, configuration, and status:
+
+- **i2c@340c0000**: Node name identifying I2C1's memory-mapped address.
+- **compatible = "snps,designware-i2c"**: Matches Synopsys DesignWare I2C controller driver.
+- **status = "okay"**: Enables the peripheral.
+- **reg = <0x340c0000 0x10000>**: Physical address and size (16KB).
+- **#address-cells = <1>**, **#size-cells = <0>**: Address and size descriptor format.
+- **#clock-names = "i2c-clk"**: Clock name reference.
+- **pinctrl-names = "default"**: Uses default pin configuration.
+- **pinctrl-0 = <&pinctrl_i2c1>**: Applies the `pinctrl_i2c1` configuration to I2C1 pins.
+
+### Command Query and Usage
+
+When entering `UBOOT`, use the `I2C BUS` command to check whether the I2C1 configuration added/modified in the U-Boot device tree has taken effect.
+
+```uboot
+Hobot>i2c bus
+Bus 0:  i2c@340d0000
+Bus 1:  i2c@340c0000
+```
+
+An additional I2C1 bus is detected at `0x340C0000`, indicating the device tree configuration is effective. Use the `MD` command to inspect voltage domain registers.
+
+```uboot
+Hobot>md 0x34180080 1
+34180080: 50555555
+```
+
+According to the Pin_Mux_List manual, I2C1's attributes are:
+
+|     PinName             |     Default IO Domain    |     IO Domain Reg    |     Reg Offset    |     Reg Value    |
+|-------------------------|--------------------------|----------------------|-------------------|------------------|
+|     LSIO_I2C1_SCL       |     3.3v                 |     0x34180080       |     21:20         |     1: 1.8V      |
+|     LSIO_I2C1_SDA       |     3.3v                 |     0x34180080       |     23:22         |     0: 3.3V      |
+
+The `MD` output shows bit = 1 at offset, indicating 1.8V, consistent with the U-Boot DTS configuration.
+
+<font color=red> Note:</font>
+- The above I2C power domain modification is for illustration only. Actual voltage domain changes must align with hardware requirements.
+
+## FAQ
+
+**1. Why** do `pinctrl_sd` and `pinctrl_sdio` in `pinmux-func.dtsi` use `pconf_sd_sdio_pu_ds3_ipctrl` without explicitly specifying the voltage?
+
+```shell
+	pconf_sd_sdio_pu_ds3_ipctrl: pconf-sd-sdio-pu-ds3-ipctrl {
+		bias-pull-up;
+		drive-strength = <3>;
+		power-source = <HORIZON_IO_PAD_VOLTAGE_IP_CTRL>;
+	};
+```
+
+**Answer**: Only `pinctrl_sd` and `pinctrl_sdio` use this configuration. `HORIZON_IO_PAD_VOLTAGE_IP_CTRL` means the module’s voltage domain is dynamically controlled by hardware pin configuration. Typically, the host starts communication with SDIO devices at 3.3V, and the device responds with supported voltages, deciding whether to switch to 1.8V.
+
+**2. How does an SDIO device switch its voltage domain?**
+
+```shell
+&sdio_0 {
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&pinctrl_sd &hsio_gpio0_26 &hsio_gpio1_1>;
+	power-gpios = <&hs_gpio0_porta 26 GPIO_ACTIVE_HIGH>;
+	/* Drive voltage gpio to 0 to switch to 1.8V */
+	voltage-gpios = <&hs_gpio1_porta 1 GPIO_ACTIVE_LOW>;
+};
+```
+![HSIO_CTRL_DOMAIN](_static/_images/12-IO-DOMAIN_Debug_Guide_zh_CN/sd_vdd.png)
+![HSIO_CTRL_DOMAIN](_static/_images/12-IO-DOMAIN_Debug_Guide_zh_CN/sd_vdd1.png)
+
+**Answer**: In the hardware schematic, the voltage domain for HSIO_SD_XX pins is supplied by VDDIO_SD. The device tree defines `power-gpios` and `voltage-gpios`, where the pins are multiplexed as GPIOs. When the kernel's SDIO controller parses this node:
+- `hsio_gpio0_26` controls the SD card's VDD switch—high enables 3.3V.
+- `hsio_gpio1_1` defaults to 3.3V; pulling it low triggers a hardware switch to 1.8V. The table below shows relevant parameters: **Pin Name**, **Default Voltage**, **Domain Offset Bit** (bit=1 → 1.8V, bit=0 → 3.3V).
+
+|  Pin Name      | Default Voltage | Offset Bit 0:1.8V 1:3.3V |
+|--------------------|------|---|
+|  HSIO_SD_SDCLK     | 3.3V | 1 |
+|  HSIO_SD_CMD       | 3.3V | 1 |
+|  HSIO_SD_CDN       | 3.3V | 1 |
+|  HSIO_SD_DATA_0    | 3.3V | 1 |
+|  HSIO_SD_DATA_1    | 3.3V | 1 |
+|  HSIO_SD_DATA_2    | 3.3V | 1 |
+|  HSIO_SD_DATA_3    | 3.3V | 1 |
+|  HSIO_SDIO_WP      | 3.3V | 1 |
+|  HSIO_SDIO_SDCLK   | 3.3V | 1 |
+|  HSIO_SDIO_CMD     | 3.3V | 1 |
+|  HSIO_SDIO_CDN     | 3.3V | 1 |
+|  HSIO_SDIO_DATA_0  | 3.3V | 1 ||  HSIO_SDIO_DATA_1  | 3.3V | 1 |
+|  HSIO_SDIO_DATA_2  | 3.3V | 1 |
+|  HSIO_SDIO_DATA_3  | 3.3V | 1 |
+
+Add print statements in the kernel driver function `horizon_pin_power_source`. The kernel log is as follows:
+
+```c
+[    2.236243] horizon-hsio-pinctrl 35050000.hsio_iomuxc: Read value from register: 0xd
+[    2.248841] horizon-hsio-pinctrl 35050000.hsio_iomuxc: ms_bits_offset: 0x2
+[    2.261723] horizon-hsio-pinctrl 35050000.hsio_iomuxc: flags: 0x2
+[    2.277303] horizon-hsio-pinctrl 35050000.hsio_iomuxc: Read value from register: 0xf
+
+[    3.915439] horizon-hsio-pinctrl 35050000.hsio_iomuxc: Modified value for register: 0xf
+[    3.930253] horizon-hsio-pinctrl 35050000.hsio_iomuxc: ms_bits_offset: 0x2
+[    3.930258] horizon-hsio-pinctrl 35050000.hsio_iomuxc: flags: 0x2
+[    3.930262] horizon-hsio-pinctrl 35050000.hsio_iomuxc: Read value from register: 0xf
+```
+
+- **Read value from register**: Indicates the value read from the current voltage domain register.
+- **ms_bits_offset**: Indicates the bit offset of the voltage domain within the register.
+- **flags**: Indicates that in the device tree, the voltage domain uses `power-source = <HORIZON_IO_PAD_VOLTAGE_IP_CTRL>`.
+  - HORIZON_IO_PAD_VOLTAGE_3V3 : 0
+  - HORIZON_IO_PAD_VOLTAGE_1V8 : 1
+  - HORIZON_IO_PAD_CTRL_VOLTAGE_1V8 : 3
+  - HORIZON_IO_PAD_CTRL_VOLTAGE_3V3 : 4
+- **Modified value for register**: Indicates the value of the voltage domain register after bit manipulation.
+
+From the `dmesg` log output, it can be observed that the voltage domain of the HSIO_SD_XX pins has been switched from 3.3V to 1.8V.

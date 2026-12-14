@@ -1,0 +1,569 @@
+# libkcapi
+
+`libkcapi` is the kernel-recommended user-space interface. X5 supports using the `libkcapi` library to invoke the following algorithm types: `hash`, `cipher`, and `aead`. The API descriptions below are excerpted from `kcapi.h`. For more details, please refer to the links provided.
+
+kcapi official website: [https://www.chronox.de/libkcapi/libkcapi.html](https://www.chronox.de/libkcapi/libkcapi.html)
+
+kcapi git repository: [https://github.com/smuellerDD/libkcapi](https://github.com/smuellerDD/libkcapi)
+
+Kernel documentation: [https://www.kernel.org/doc/html/v5.10/crypto/userspace-if.html](https://www.kernel.org/doc/html/v5.10/crypto/userspace-if.html)
+
+## Symmetric Algorithms
+
+Symmetric algorithms perform encryption and decryption operations by calling the libkcapi library. Header file: kcapi.h, version 1.1.5.
+
+### API Reference
+
+[kcapi_cipher_init](#kcapi_cipher_init) : Initialization interface  
+[kcapi_cipher_destroy](#kcapi_cipher_destroy) : Resource cleanup interface  
+[kcapi_cipher_setkey](#kcapi_cipher_setkey) : Key setting interface  
+[kcapi_cipher_encrypt](#kcapi_cipher_encrypt) : Encryption interface  
+[kcapi_cipher_decrypt](#kcapi_cipher_decrypt) : Decryption interface  
+
+### Interface Descriptions
+
+<span id="kcapi_cipher_init"/> </span>
+
+#### kcapi_cipher_init
+
+**【Function Declaration】**:
+
+```C
+int kcapi_cipher_init(struct kcapi_handle **handle, const char *ciphername,
+        uint32_t flags);
+```
+
+**【Function Description】**:
+
+Initializes a cipher context.
+
+**【Parameter Description】**:
+
+- [OUT] struct kcapi_handle **handle : Pointer to a kcapi_handle structure, representing an instance of a cryptographic algorithm
+- [IN] char *ciphername : Cipher name
+- [IN] uint32_t flags : Flags specifying the type of cipher handle
+
+**【Return Value】**:
+
+- Success: returns 0
+- Failure: non-zero error code
+  - -ENOENT - Cryptographic algorithm is unavailable
+  - -EOPNOTSUPP - AF_ALG family is unavailable
+  - -EINVAL - accept system call failed
+  - -ENOMEM - Unable to create cryptographic handle
+
+<span id="kcapi_cipher_destroy"/> </span>
+
+#### kcapi_cipher_destroy
+
+**【Function Declaration】**:
+
+```C
+void kcapi_cipher_destroy(struct kcapi_handle *handle);
+```
+
+**【Function Description】**:
+
+Closes the cryptographic handle and releases associated resources.
+
+**【Parameter Description】**:
+
+- [IN] struct kcapi_handle *handle : Cryptographic handle
+
+**【Return Value】**:
+
+None
+
+<span id="kcapi_cipher_setkey"/> </span>
+
+#### kcapi_cipher_setkey
+
+**【Function Declaration】**:
+
+```C
+int kcapi_cipher_setkey(struct kcapi_handle *handle,
+   const uint8_t *key, uint32_t keylen);
+```
+
+**【Function Description】**:
+
+Sets the key required for encryption/decryption operations.
+
+**【Parameter Description】**:
+
+- [IN] struct kcapi_handle *handle : Cryptographic handle
+- [IN] uint8_t *key : Key buffer
+- [IN] uint32_t keylen : Length of the key
+
+**【Return Value】**:
+
+- Success: returns 0
+- Failure: non-zero value
+
+<span id="kcapi_cipher_encrypt"/> </span>
+
+#### kcapi_cipher_encrypt
+
+**【Function Declaration】**:
+
+```C
+int32_t kcapi_cipher_encrypt(struct kcapi_handle *handle,
+        const uint8_t *in, uint32_t inlen,
+        const uint8_t *iv,
+        uint8_t *out, uint32_t outlen, int access);
+```
+
+**【Function Description】**:
+
+Performs encryption operation.
+
+**【Parameter Description】**:
+
+- [IN] struct kcapi_handle *handle : Cryptographic handle
+- [IN] uint8_t *in : Plaintext buffer
+- [IN] uint32_t inlen : Length of plaintext
+- [IN] uint8_t *iv : Buffer containing the IV
+- [OUT] uint8_t *out : Ciphertext buffer
+- [OUT] uint32_t outlen : Length of ciphertext
+- [IN] int access : Kernel access type
+  - KCAPI_ACCESS_HEURISTIC - Use internal heuristics for fastest kernel access
+  - KCAPI_ACCESS_VMSPLICE - Access via vmsplice
+  - KCAPI_ACCESS_SENDMSG - Access via sendmsg
+
+**【Return Value】**:
+
+- Number of bytes successfully encrypted
+
+<span id="kcapi_cipher_decrypt"/> </span>
+
+#### kcapi_cipher_decrypt
+
+**【Function Declaration】**:
+
+```C
+int32_t kcapi_cipher_decrypt(struct kcapi_handle *handle,
+        const uint8_t *in, uint32_t inlen,
+        const uint8_t *iv,
+        uint8_t *out, uint32_t outlen, int access);
+```
+
+**【Function Description】**:
+
+Performs decryption operation.
+
+**【Parameter Description】**:
+
+- [IN] struct kcapi_handle *handle : Cryptographic handle
+- [IN] uint8_t *in : Ciphertext buffer
+- [IN] uint32_t inlen : Length of ciphertext
+- [IN] uint8_t *iv : Buffer containing the IV
+- [OUT] uint8_t *out : Plaintext buffer
+- [OUT] uint32_t outlen : Length of plaintext
+- [IN] int access : Kernel access type
+  - KCAPI_ACCESS_HEURISTIC - Use internal heuristics for fastest kernel access
+  - KCAPI_ACCESS_VMSPLICE - Access via vmsplice
+  - KCAPI_ACCESS_SENDMSG - Access via sendmsg
+
+**【Return Value】**:
+
+- Number of bytes successfully decrypted
+
+### Usage Example
+
+```C
+ssize_t test_cipher(const char *name,
+                const uint8_t *key, uint32_t keylen,
+                const uint8_t *in, size_t inlen,
+                const uint8_t *iv,
+                uint8_t *out, size_t outlen)
+{
+        struct kcapi_handle *handle;
+        ssize_t ret = kcapi_cipher_init(&handle, name, 0);
+        if (ret)
+                return ret;
+        ret = kcapi_cipher_setkey(handle, key, keylen);
+        if (ret)
+                goto out;
+        ret = kcapi_cipher_encrypt(handle, in, inlen, iv, out, outlen, 0);
+out:
+        kcapi_cipher_destroy(handle);
+        return ret;
+}
+```
+
+## HASH Algorithms
+
+HASH algorithms perform hash computation by calling the libkcapi library. Header file: kcapi.h, version 1.1.5.
+
+### API Reference
+
+[kcapi_md_init](#kcapi_md_init) : Initialization interface  
+[kcapi_md_destroy](#kcapi_md_destroy) : Resource cleanup interface  
+[kcapi_md_update](#kcapi_md_update) : Message digest update interface  
+[kcapi_md_final](#kcapi_md_final) : Finalize message digest interface  
+
+<span id="kcapi_md_init"/> </span>
+
+#### kcapi_md_init
+
+**【Function Declaration】**:
+
+```C
+int kcapi_md_init(struct kcapi_handle **handle, const char *ciphername,
+    uint32_t flags);
+```
+
+**【Function Description】**:
+
+Initializes a cipher context.
+
+**【Parameter Description】**:
+
+- [OUT] struct kcapi_handle **handle : Pointer to a kcapi_handle structure, representing an instance of a cryptographic algorithm
+- [IN] char *ciphername : Cipher name
+- [IN] uint32_t flags : Flags specifying the type of cipher handle
+
+**【Return Value】**:
+
+- Success: returns 0
+- Failure: non-zero error code
+  - -ENOENT - Cryptographic algorithm is unavailable
+  - -EOPNOTSUPP - AF_ALG family is unavailable
+  - -EINVAL - accept system call failed
+  - -ENOMEM - Unable to create cryptographic handle
+
+<span id="kcapi_md_destroy"/> </span>
+
+#### kcapi_md_destroy
+
+**【Function Declaration】**:
+
+```C
+void kcapi_md_destroy(struct kcapi_handle *handle);
+```
+
+**【Function Description】**:
+
+Closes the cipher handle and releases associated resources.
+
+**【Parameter Description】**:
+
+- [IN] struct kcapi_handle *handle : Cipher handle
+
+**【Return Value】**:
+
+None
+
+<span id="kcapi_md_update"/> </span>
+
+#### kcapi_md_update
+
+**【Function Declaration】**:
+
+```C
+int32_t kcapi_md_update(struct kcapi_handle *handle,
+   const uint8_t *buffer, uint32_t len);
+```
+
+**【Function Description】**:
+
+Updates the message digest with additional data.
+
+**【Parameter Description】**:
+
+- [IN] struct kcapi_handle *handle : Cipher handle
+- [IN] uint8_t *buffer : Data buffer to be added to the hash computation
+- [IN] uint32_t len : Length of the data buffer
+
+**【Return Value】**:
+
+- Success: returns 0
+- Failure: non-zero value
+
+<span id="kcapi_md_final"/> </span>
+
+#### kcapi_md_final
+
+**【Function Declaration】**:
+
+```C
+int32_t kcapi_md_final(struct kcapi_handle *handle,
+         uint8_t *buffer, uint32_t len);
+```
+
+**【Function Description】**:
+
+Finalizes the message digest computation.
+
+**【Parameter Description】**:
+
+- [IN] struct kcapi_handle *handle : Cipher handle
+- [OUT] uint8_t *buffer : Buffer to store the resulting message digest
+- [IN] uint32_t len : Length of the buffer
+
+**【Return Value】**:
+
+- Length of the successfully computed message digest
+
+### Usage Example
+
+```
+int test_hash(const char *name,
+                const uint8_t *in, uint32_t inlen,
+                uint8_t *out, uint32_t outlen)
+{
+        struct kcapi_handle *handle;
+        int32_t ret = kcapi_md_init(&handle, name, 0);
+        if (ret)
+                return ret;
+
+        ret = kcapi_md_update(handle, in, inlen);
+        if (0 > ret)
+                goto out;
+        ret = kcapi_md_final(handle, out, outlen);
+        if (0 > ret)
+                goto out;
+out:
+        kcapi_md_destroy(handle);
+        return ret;
+}
+```
+
+## AEAD Algorithms
+
+AEAD algorithms perform encryption and decryption operations by calling the libkcapi library. Header file: kcapi.h, version 1.1.5.
+
+### API Reference
+
+[kcapi_aead_init](#kcapi_aead_init) : Initialization interface  
+[kcapi_aead_destroy](#kcapi_aead_destroy) : Resource cleanup interface  
+[kcapi_aead_setkey](#kcapi_aead_setkey) : Key setting interface  
+[kcapi_aead_settaglen](#kcapi_aead_settaglen) : Set authentication tag length interface  
+[kcapi_aead_setassoclen](#kcapi_aead_setassoclen) : Set associated data length interface  
+[kcapi_aead_encrypt](#kcapi_aead_encrypt) : Encryption interface  
+[kcapi_aead_decrypt](#kcapi_aead_decrypt) : Decryption interface  
+
+<span id="kcapi_aead_init"/> </span>
+
+#### kcapi_aead_init
+
+**【Function Declaration】**:
+
+```C
+int kcapi_aead_init(struct kcapi_handle **handle, const char *ciphername,
+    uint32_t flags);
+```
+
+**【Function Description】**:
+
+Initializes a cipher context.
+
+**【Parameter Description】**:
+
+- [OUT] struct kcapi_handle **handle : Pointer to a kcapi_handle structure, representing an instance of a cryptographic algorithm
+- [IN] char *ciphername : Cipher name
+- [IN] uint32_t flags : Flags specifying the type of cipher handle
+
+**【Return Value】**:
+
+- Success: returns 0
+- Failure: non-zero error code
+  - -ENOENT - Cryptographic algorithm is unavailable
+  - -EOPNOTSUPP - AF_ALG family is unavailable
+  - -EINVAL - accept system call failed
+  - -ENOMEM - Unable to create cryptographic handle
+
+<span id="kcapi_aead_destroy"/> </span>
+
+#### kcapi_aead_destroy
+
+**【Function Declaration】**:
+
+```C
+void kcapi_aead_destroy(struct kcapi_handle *handle);
+```
+
+**【Function Description】**:
+
+Closes the cipher handle and releases associated resources.
+
+**【Parameter Description】**:
+
+- [IN] struct kcapi_handle *handle : Cipher handle
+
+**【Return Value】**:
+
+None
+
+<span id="kcapi_aead_setkey"/> </span>
+
+#### kcapi_aead_setkey
+
+**【Function Declaration】**:
+
+```C
+int kcapi_aead_setkey(struct kcapi_handle *handle,
+        const uint8_t *key, uint32_t keylen);
+```
+
+**【Function Description】**:
+
+Sets the key required for encryption/decryption operations.
+
+**【Parameter Description】**:
+
+- [IN] struct kcapi_handle *handle : Cryptographic handle
+- [IN] uint8_t *key : Key buffer
+- [IN] uint32_t keylen : Length of the key
+
+**【Return Value】**:
+
+- Success: returns 0
+- Failure: non-zero value
+
+<span id="kcapi_aead_settaglen"/> </span>
+
+#### kcapi_aead_settaglen
+
+**【Function Declaration】**:
+
+```C
+int kcapi_aead_settaglen(struct kcapi_handle *handle, uint32_t taglen);
+```
+
+**【Function Description】**:
+
+Sets the length of the authentication tag for AEAD operations.
+
+**【Parameter Description】**:
+
+- [IN] struct kcapi_handle *handle : Cryptographic handle
+- [IN] uint32_t taglen : Length of the authentication tag
+
+**【Return Value】**:
+
+- Success: returns 0
+- Failure: non-zero value
+
+<span id="kcapi_aead_setassoclen"/> </span>
+
+#### kcapi_aead_setassoclen
+
+**【Function Declaration】**:
+
+```C
+void kcapi_aead_setassoclen(struct kcapi_handle *handle, uint32_t assoclen);
+```
+
+**【Function Description】**:
+
+Sets the length of associated data for AEAD operations. Associated data is not encrypted but is authenticated.
+
+**【Parameter Description】**:
+
+- [IN] struct kcapi_handle *handle : Cryptographic handle
+- [IN] uint32_t assoclen : Length of associated data
+
+**【Return Value】**:
+
+- Success: returns 0
+- Failure: non-zero value
+
+<span id="kcapi_aead_encrypt"/> </span>
+
+#### kcapi_aead_encrypt
+
+**【Function Declaration】**:
+
+```C
+int32_t kcapi_aead_encrypt(struct kcapi_handle *handle,
+      const uint8_t *in, uint32_t inlen,
+      const uint8_t *iv,
+      uint8_t *out, uint32_t outlen,
+      int access);
+```
+
+**【Function Description】**:
+
+Performs encryption operation.
+
+**【Parameter Description】**:
+
+- [IN] struct kcapi_handle *handle : Cryptographic handle
+- [IN] uint8_t *in : Plaintext buffer
+- [IN] uint32_t inlen : Length of plaintext
+- [IN] uint8_t *iv : Buffer containing the IV
+- [OUT] uint8_t *out : Ciphertext buffer
+- [OUT] uint32_t outlen : Length of ciphertext
+- [IN] int access : Kernel access type
+  - KCAPI_ACCESS_HEURISTIC - Use internal heuristics for fastest kernel access
+  - KCAPI_ACCESS_VMSPLICE - Access via vmsplice
+  - KCAPI_ACCESS_SENDMSG - Access via sendmsg- KCAPI_ACCESS_SENDMSG - Access via sendmsg
+
+**【Return Value】**:
+
+- Number of bytes successfully decrypted
+
+<span id="kcapi_aead_decrypt"/> </span>
+
+#### kcapi_aead_decrypt
+
+**【Function Declaration】**:
+
+```C
+int32_t kcapi_aead_decrypt(struct kcapi_handle *handle,
+      const uint8_t *in, uint32_t inlen,
+      const uint8_t *iv,
+      uint8_t *out, uint32_t outlen, int access);
+```
+
+**【Function Description】**:
+
+Perform decryption operation.
+
+**【Parameter Description】**:
+
+- [IN] struct kcapi_handle *handle : Cipher handle
+- [IN] uint8_t *in : Ciphertext buffer
+- [IN] uint32_t inlen : Length of ciphertext
+- [IN] uint8_t *iv : Buffer to hold IV
+- [OUT] uint8_t *out : Plaintext buffer
+- [OUT] uint32_t outlen : Length of plaintext
+- [IN] int access : Kernel access type
+  - KCAPI_ACCESS_HEURISTIC - Use internal heuristic to achieve fastest kernel access
+  - KCAPI_ACCESS_VMSPLICE - Access via vmsplice
+  - KCAPI_ACCESS_SENDMSG - Access via sendmsg
+
+**【Return Value】**:
+
+- Number of bytes successfully decrypted
+
+### Usage Example
+
+```
+ssize_t test_aead(const char *name,
+                const uint8_t *key, uint32_t keylen,
+                const uint8_t *in, size_t inlen,
+                const uint8_t *iv, uint32_t assoclen, uint32_t taglen,
+                uint8_t *out, size_t outlen)
+{
+        struct kcapi_handle *handle;
+        ssize_t ret = kcapi_aead_init(&handle, name, 0);
+        if (ret)
+                return ret;
+        ret = kcapi_aead_settaglen(handle, taglen);
+        if (ret)
+                goto out;
+
+        kcapi_aead_setassoclen(handle, assoclen);
+
+        ret = kcapi_aead_setkey(handle, key, keylen);
+        if (ret)
+                goto out;
+
+        ret = kcapi_aead_encrypt(handle, in, inlen, iv, out, outlen, 0);
+out:
+        kcapi_aead_destroy(handle);
+        return ret;
+}
+```

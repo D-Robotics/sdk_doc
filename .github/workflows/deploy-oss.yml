@@ -1,0 +1,73 @@
+name: Deploy X5 chip manual to OSS
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'html/**'
+      - 'casefix/**'
+      - '.github/workflows/deploy-oss.yml'
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: 'Runner（默认取仓库变量 RUNNER_LABEL，未设置时为 self-hosted）'
+        type: choice
+        options:
+          - self-hosted
+          - ubuntu-latest
+        default: self-hosted
+
+# 串行部署，不取消进行中的任务，避免 OSS 上出现半套文件
+concurrency:
+  group: deploy-x5-manual
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    # 优先用单次手动触发选择的 runner，其次是仓库变量 RUNNER_LABEL。
+    # 新仓库没有注册 self-hosted runner 时，在
+    # Settings -> Secrets and variables -> Actions -> Variables
+    # 新建 RUNNER_LABEL=ubuntu-latest 即可。
+    runs-on: ${{ inputs.runner || vars.RUNNER_LABEL || 'self-hosted' }}
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      # 包里有仅大小写不同的同名图片（_images/Software_architecture_diagram.png
+      # 与 _images/software_architecture_diagram.png），macOS 无法同时存放，
+      # 小写版本保存在 casefix/，在大小写敏感的 Linux runner 上还原。
+      # 注意：不要在 macOS 本地执行这一步，会覆盖大写版本。
+      - name: Restore case-colliding filenames
+        run: cp -R casefix/. html/
+
+      - name: Setup ossutil v2
+        run: |
+          curl -fsSL -o ossutil.zip https://gosspublic.alicdn.com/ossutil/v2/2.1.2/ossutil-2.1.2-linux-amd64.zip
+          unzip -q ossutil.zip
+          cd ossutil-2.1.2-linux-amd64
+          chmod 755 ossutil
+          mv ossutil "$RUNNER_TEMP/ossutil"
+
+      - name: Upload to OSS
+        working-directory: html
+        env:
+          OSS_ACCESS_KEY_ID: ${{ secrets.OSS_ACCESS_KEY_ID }}
+          OSS_ACCESS_KEY_SECRET: ${{ secrets.OSS_ACCESS_KEY_SECRET }}
+        run: |
+          "$RUNNER_TEMP/ossutil" cp -r . oss://cn-rdk-front-prod/sdk_doc/ \
+            --exclude "/.git/**" \
+            --exclude "/.doctrees/**" \
+            --exclude "/.buildinfo.bak" \
+            --exclude "/ossutil.zip" \
+            --exclude "/ossutil-*/**" \
+            -e https://d-robotics.cc \
+            -i "$OSS_ACCESS_KEY_ID" \
+            -k "$OSS_ACCESS_KEY_SECRET" \
+            --region cn-beijing \
+            --update \
+            --retry-times=3

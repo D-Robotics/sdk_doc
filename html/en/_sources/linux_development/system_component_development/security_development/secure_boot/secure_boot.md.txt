@@ -1,0 +1,338 @@
+# X5 Secure Boot Overview
+
+**The following applies only to chips that have been programmed with  D-Robotics' KEY. For chips programmed with customer-owned KEY, please refer to [X5 Customer Root RSA Key Hash Programming and Usage](../efuse/cus_key_hash_update.html)**
+
+![](./_static/_images/secure_boot/secure-boot-flow.png)
+
+The boot process is shown in the diagram above.
+
+| Stage | Completed | Verification Method | Key | Enable Method |
+|------|----------|---------------------|-----|---------------|
+| 1    | bootrom signs and decrypts BL2 | RSA4096 + AES | X5 Key | Enabled by default |
+| 2    | BL2 verifies BL31, optee, DDR FW | RSA | X5 Key | Enabled by default |
+| 2    | BL2 verifies BL2 CFG, Uboot | RSA | Customer Key | Disabled by default; can be enabled via eFuse programming |
+| 3    | Uboot verifies Kernel | AVB | Customer Key | Disabled by default; can be enabled via eFuse programming |
+| 4    | Kernel verifies Rootfs | dm-verity | Customer Key | Disabled by default; can be enabled via eFuse programming |
+
+# <span id="Uboot_BL2_CFG_verify"/> Uboot & BL2 CFG Verification
+
+**The following applies only to chips that have been programmed with  D-Robotics' KEY. For chips programmed with customer-owned KEY, please refer to [X5 Customer Root RSA Key Hash Programming and Usage](../efuse/cus_key_hash_update.html). The following section can be skipped.**
+
+## Process Overview
+### PC-side Signing Process
+![](./_static/_images/secure_boot/sign-uboot_EN.png)
+
+The Uboot signing process on the PC side is illustrated in the diagram above, which mainly includes the following two steps:
+- Signing the Uboot image
+- Signing the BL2 CFG image
+
+### Board-side Verification Process
+![](./_static/_images/secure_boot/verify-uboot_EN.png)
+
+The BL2 verification process on the board is as shown in the diagram above:
+- Read the public key from the image, compute its hash, and compare it with the public key hash stored in eFuse to ensure the legitimacy of the public key
+- Verify the BL2 CFG image
+- Verify the Uboot image
+
+## <span id="Uboot_Key_management"/> Key Management
+
+### Generation and Programming of Uboot and BL2 CFG Keys
+The key for Uboot and BL2 CFG is located at `device/horizon/x5/board_cfg/soc/bl2_cfg/bl2_rot_prikey.pem`
+
+**Note**  
+The signature verification algorithm used is RSA4096. The private key uses the standard PEM PKCS#1 format. You can generate your own private key file using the following command:
+```
+openssl genrsa -out test_uboot_priv.pem 4096   # generate private key
+```
+
+Customers can replace this file when using it. After compilation, the public key hash data is saved to the file `out/deploy/uboot/pubkey-hash.txt`.  
+Meanwhile, the BSP compiles the public key hash into the BL2 CFG file.  
+It will be programmed into eFuse by BL2 upon first boot.
+
+For more details, please refer to [eFuse Programming](../efuse/efuse_update.html)
+
+
+# <span id="boot-system-verify"/> Kernel & Rootfs Verification
+
+## Overview of AVB and dm-verity
+Uboot verifies the Kernel using AVB (Android Verified Boot), combined with the Linux Kernel's DM-verity mechanism, ensuring the integrity of the root filesystem.
+
+The core data structure used by AVB is the vbmeta structure, stored in the vbmeta image. This structure contains multiple descriptors, each used to store relevant information about image files, such as the hash value of the boot partition, Hashtree data of the system partition, cmdline passed to the Kernel, etc., and these pieces of information are signed.
+
+![](./_static/_images/secure_boot/vbmeta.png)
+
+dm-verity is a target device type under the Device Mapper architecture, used to ensure the integrity of devices or device partitions. A typical architecture is shown in the diagram below. Setting up a dm-verity type requires two underlying devices:
+- One is the data device, which stores actual data—the device whose integrity needs to be ensured
+- The other is the hash device, which stores hash values needed for verifying the integrity of the data device
+
+In the diagram, the mapping device and target device have a one-to-one relationship. Read operations on the mapping device are mapped to read operations on the target device. Within the target device, dm-verity further maps the read operation to a read on the data device (Data Device). However, at the end of the read operation, dm-verity adds an extra verification step: it computes a hash of the read data and compares it with the value stored in the hash device (Hash Device). If they differ, the read operation is marked as failed.
+
+![](./_static/_images/secure_boot/dm-verity1.jpg)
+
+Each block in both the data device and hash device is 4KB in size, using the SHA256 hash algorithm—each block’s hash value is 32B (256 bits). Thus, each 4KB block in the hash device stores 4096/32 = 128 hash values. Therefore, in layer0, one block in the hash device corresponds to 128 blocks in the data device. Furthermore, dm-verity must also guard against tampering of hash values stored in the hash device. Hence, layer1 is added, where each block in layer1 corresponds to 128 blocks in layer0. The data in layer1 is the hash of the data in layer0. If layer1 contains only one block, the process stops; otherwise, additional layers are added until layer n contains only one block. Finally, a hash is computed on layer n, known as the roothash. This roothash is protected through signature authentication to prevent tampering, thus ensuring the integrity of the data device.
+
+![](./_static/_images/secure_boot/dm-verity2.jpg)
+
+## AVB and dm-verity Verification Process
+The AVB and dm-verity verification process is shown in the diagram below:
+
+![](./_static/_images/secure_boot/avb-and-dmverity_EN.png)
+
+1. Uboot reads the public key from vbmeta and compares it with the public key in Uboot source code to ensure the public key’s legitimacy
+2. Uboot uses the public key to verify the signature of vbmeta, ensuring the legitimacy of the vbmeta image
+3. Uboot computes the hash of the boot partition and compares it with the hash stored in vbmeta to ensure the boot partition’s legitimacy
+4. Uboot passes the system partition’s roothash to the Kernel via cmdline
+5. When the Kernel reads the system partition, it uses the dm-verity mechanism to verify the system partition’s legitimacy
+
+## Key Management
+### Generation and Programming of User Keys
+Default private key file path in X5 BSP: `build/tools/android_tools/avbtools/keys/shared.priv.pem`. The signature verification algorithm used is RSA2048. After generating your own private key file, replace the original one.
+
+Generate a private key using the following command:
+
+```
+openssl genrsa -out test_kernel_priv.pem 2048  # generate private key
+```
+
+After generating the private key, you also need to generate the corresponding public key and place it in the Uboot source code. X5 BSP provides a tool `key2array.py` to generate the public key array corresponding to the AVB private key. The path is `build/tools/android_tools/avbtools/key2array.py`. Usage:
+
+```
+cd build/tools/android_tools/avbtools/
+python3 key2array.py -i keys/shared.priv.pem -o avb_root.c
+```
+
+Parameter description:
+- `-i`: AVB private key file
+- `-o`: Generated public key array file
+
+Then replace the `avb_root_pub[520]` array in Uboot’s `common/avb_verify.c` with the data from `avb_root.c`.
+
+<span id="antirollback-main"/> </span>
+
+# <span id="software_antirollback"/> Software Version Anti-Rollback
+
+## Introduction
+
+X5 provides software version anti-rollback functionality. When both secure boot and anti-rollback features are enabled, only images with an anti-rollback version number greater than or equal to the version number stored in eFuse can be booted. If the version is lower, the image verification fails and booting fails.
+
+X5 anti-rollback is divided into two domains:
+- One is the **sec_antirollback** domain, whose version number is stored in the secure bank of eFuse, 64-bit wide, dedicated to version verification of images such as BL2, DDR FW, BL31, and optee.
+- The other is the **nosec_antirollback** domain, whose version number is also stored in the secure bank of eFuse, 64-bit wide, used for version verification of images such as BL2_CFG, Uboot, Vbmeta, Boot, and System.
+
+![](./_static/_images/secure_boot/antirollback.png)
+
+For images in the **sec_antirollback** domain, the anti-rollback version is stored in the certificate associated with the image. Each certificate corresponds to one image. During boot, the anti-rollback version in the certificate is verified. If the version in the certificate is less than the sec_antirollback version stored in eFuse, booting fails. The verification process consists of two parts:
+1. Version verification when bootrom loads BL2
+2. Version verification when BL2 loads DDR FW, BL31, optee, etc.
+
+For images in the **nosec_antirollback** domain, the anti-rollback versions of BL2_CFG and Uboot are stored in their certificates, while the versions for Vbmeta, Boot, and System are stored in the Vbmeta image. Due to AVB characteristics, Vbmeta, Boot, and System must be built together, ensuring they share the same anti-rollback version number from the Vbmeta image. During boot, Uboot reads the nosec_antirollback version from both the Vbmeta partition and eFuse. If the version in Vbmeta is less than the version stored in eFuse, booting fails. The verification process includes:
+1. Version verification when BL2 loads BL2_CFG and Uboot
+2. Version verification when Uboot loads Vbmeta
+
+## Enabling Anti-Rollback Function
+
+If secure boot is enabled, anti-rollback version verification for BL2, DDR FW, BL31, optee, BL2_CFG, Uboot, etc., is automatically enabled. Anti-rollback version verification in the AVB framework is disabled by default. To enable it, set the following configuration in Uboot:
+```shell
+CONFIG_X5_SUPPORT_CHECK_ROLLBACK=y
+```
+
+For detailed instructions on enabling the anti-rollback feature, please refer to the [Enable Anti-Rollback](../../ota/1-ota.html#span-id-enable-antirollback-enable-antirollback) section in the OTA documentation.
+
+## Setting and Updating Anti-Rollback Version
+
+The anti-rollback version can only be updated via OTA upgrade. For details, please refer to the [OTA Section](../../ota/1-ota.html).
+
+## Limitations
+
+- The sec and nosec anti-rollback versions support up to 65 version iterations (versions 0–64)
+- sec_antirollback and nosec_antirollback versions are managed independently and can be updated separately or simultaneously. The sec_antirollback version feature only applies to scenarios where customer keys sign BL2 and other images; when D-Robotics keys sign BL2 and other images, only nosec_antirollback version is supported
+- Anti-rollback versions can only be updated via OTA upgrade
+-  D-Robotics' anti-rollback version verification only covers up to the System partition. OEM partition anti-rollback verification is the customer's responsibility (this is ignored if the customer uses  D-Robotics' provided OEM dm-verity solution)
+- Within the same anti-rollback domain, multiple images share the same anti-rollback version. If the version is to be updated, all images in that domain must be updated simultaneously; otherwise, anti-rollback verification will fail on next boot
+- OTA upgrades perform anti-rollback version checks. If the image's anti-rollback version is less than the version in eFuse, the upgrade is halted
+- All images within the same domain must have consistent anti-rollback versions. Inconsistencies will result in errors and halted upgrades
+
+# Enabling Secure Boot
+After key programming as described in previous sections, the following steps are required to enable secure boot:
+- Enable secure boot in eFuse
+- Set the system image verification method in the configuration file
+
+## Configuring eFuse
+
+**The following applies only to chips that have been programmed with  D-Robotics' KEY. For chips programmed with customer-owned KEY, please refer to [X5 Customer Root RSA Key Hash Programming and Usage](../efuse/cus_key_hash_update.html). The following section can be skipped.**
+
+eFuse configuration is located in the BL2 CFG file at `device/horizon/x5/board_cfg/soc/bl2_cfg/bl2_cfg.json`.
+
+Its content is as follows:
+
+```
+{
+    "bl2_cfg": {
+      "feature": {
+        ...
+      },
+      "efuse_cfg": {
+        "bypass": 0,
+        "secure_boot": "true",
+        "debug_disable": "true",
+        "burn_user_rot_key": "false",
+        "status_gpio" : {
+            "gpio_sub": "hsio",
+            "gpio_group": 1,
+            "gpio_num": 1
+        },
+        "delay_before_efuse": 0,
+        "delay_after_efuse": -1
+      },
+        ...
+}
+```
+
+Parameter description:
+- `bypass`: 0 means disable bypass eFuse, so eFuse will be programmed
+- `secure_boot`: enables secure boot, will program non-secure bank10 bit0
+- `debug_disable`: disables debug port, will program non-secure bank10 bit1
+- `power_gpio`: controls eFuse power IO, defaults to `aon gpio0_7` as eFuse power GPIO, default low
+- `status_gpio`: eFuse programming indicator IO. The example sets `hsio gpio1_1` as eFuse status GPIO, default low
+- `delay_before_efuse`: delay time (in ms) from eFuse power-on to start programming; 0 means default 1s delay
+- `delay_after_efuse`: code stops after programming completes
+
+For detailed explanation of enabling secure boot and programming eFuse, please refer to [eFuse Programming](../efuse/efuse_update.html)
+
+## Checking if Secure Boot is Enabled
+
+You can check whether secure boot is enabled on the current chip via sysfs interface. Please refer to [View boardinfo](../../../driver_develop_guide/44-boardinfo.html)
+
+- After enabling secure boot, the "sec_boot" field shows "enable"
+- If secure boot is not enabled, the "sec_boot" field shows "disable"
+
+## Configuring System Image
+Modify the configuration file according to the project to enable dm-verity in system image compilation options. Example using `device/horizon/x5/board_x5_evb_debug_config.mk`:
+```shell
+# system configuration
+# Specify root filesystem type and prebuilt filesystem path
+export HR_SYSTEM_TYPE="buildroot"
+export HR_SYSTEM_DIR=${HR_TOP_DIR}/system/buildroot/prebuilt
+# Root filesystem partition name, must match partition table configuration
+export HR_SYSTEM_PART_NAME="system"
+# system verify method: dm-verity, crypt
+export HR_SYSTEM_VERIFY="dm-verity"
+```
+
+**Note**
+- If secure boot is not needed, remove the `HR_SYSTEM_VERIFY` variable from the configuration file
+- If the storage medium is flash (e.g., NAND or NOR), dm-verity is not supported; remove `HR_SYSTEM_VERIFY` from the configuration file
+
+## Enabling dm-verity on OEM Partition
+
+### Add OEM Partition in Partition Table
+
+![](./_static/_images/secure_boot/oem-dm-part.png)
+
+- The "dm_verity" field must be set to true
+- Currently, dm-verity is only supported for ext4 partitions
+
+### Add Mount Point
+
+![](./_static/_images/secure_boot/oem-dm-mountpoint.png)
+
+The OEM partition will be mounted under `/oem`
+
+### Configure Auto-mount
+
+![](./_static/_images/secure_boot/oem-dm-automount.png)
+
+- hb-veritytab syntax is identical to fstab syntax
+- Device name under /dev/mapper defaults to the partition name
+- dm-verity partitions must be mounted as read-only (ro)
+
+### Packaging OEM Image
+
+Below is a sample script for packaging the OEM image:
+
+```bash
+#!/bin/bash
+
+set -e
+
+################### setting utils_funcs ###################
+SCRIPT_DIR="$( cd "$( dirname "$(readlink -f "${BASH_SOURCE[0]}")" )" && pwd )"
+source "$SCRIPT_DIR/utils_funcs.sh"
+
+HR_TOP_DIR=$(realpath "${SCRIPT_DIR}"/../)
+export HR_TOP_DIR
+export HR_LOCAL_DIR=${SCRIPT_DIR}
+
+# check board config
+check_board_config "${@:1}"
+
+# Directory to save compiled images
+mkdir -p "${HR_TARGET_BUILD_DIR}" "${HR_TARGET_PRODUCT_DIR}" "${HR_TARGET_DEPLOY_DIR}"
+
+export OEM_DEPLOY_DIR=${HR_TARGET_DEPLOY_DIR}/oem
+export PATH=${HR_BUILD_TOOL_PATH}:$PATH
+
+function build_oem_pack()
+{
+    fs_type=$(get_part_attr oem fs_type)
+
+    "${HR_PARTITION_TOOL_PATH}"/mk_avb_fs.sh oem "${OEM_DEPLOY_DIR}"
+    "${HR_PARTITION_TOOL_PATH}"/pack_avb_img.sh fs oem "${fs_type}"
+}
+
+function build_all()
+{
+    # sample, prepare oem content
+    mkdir -p "${OEM_DEPLOY_DIR}"
+    echo "This test oem dm-verity" > "${OEM_DEPLOY_DIR}/profile"
+
+    build_oem_pack
+}
+
+if [ $# -eq 0 ] || [ "$1" = "all" ]; then
+    build_all
+else
+    echo "Invalid parameter"
+fi
+```
+
+The main implementation is:
+
+```bash
+function build_oem_pack()
+{
+    fs_type=$(get_part_attr oem fs_type)
+
+    "${HR_PARTITION_TOOL_PATH}"/mk_avb_fs.sh oem "${OEM_DEPLOY_DIR}"
+    "${HR_PARTITION_TOOL_PATH}"/pack_avb_img.sh fs oem "${fs_type}"
+}
+```
+
+- `mk_avb_fs.sh` packs content from the source directory into an ext4 image. The first parameter "oem" indicates the partition name; the second parameter is the source directory for oem.
+- `pack_avb_img.sh` generates the hashtree and places root hash and other verification data into the system source directory. The first parameter "fs" indicates the partition type is a filesystem; the second is "oem" (partition name); the third is the filesystem type.
+
+Since the oem partition’s root hash is placed in the system image, the oem partition must be packed before the system partition. The oem image build script must run before the system image build. Therefore, secure boot and dm-verity on the system partition must be enabled to ensure a complete oem trust chain.
+
+![](./_static/_images/secure_boot/oem-dm-build.png)
+
+### Notes on oem Partition Upgrade
+
+As shown in the oem dm-verity implementation above, the oem partition’s root hash is stored in the system partition. Therefore, secure boot and system dm-verity must be enabled to ensure the oem trust chain is complete.
+
+![](./_static/_images/secure_boot/oem-dm-flow.png)
+
+For security reasons, salt is added to verification data in boot/system/oem partitions, making verification data different with each build. Therefore, after enabling secure boot, image upgrades must ensure that vbmeta/boot/system/oem images are generated in the same build and must be updated together. Compiling or flashing any single image separately may lead to verification failure.
+
+# Verifying Secure Boot
+
+After completing the above steps, recompile the images, flash them onto the board, and reboot. BL2 will complete the programming of the key hash during boot. After booting, the following logs will appear in BL2:
+
+![](./_static/_images/secure_boot/log-bl2-cfg.jpg)
+
+![](./_static/_images/secure_boot/log-bl2-uboot.jpg)
+
+In Uboot, you will see logs similar to:
+```
+## Android Verified Boot 2.0 version 1.1.0
+Verification passed successfully
+```

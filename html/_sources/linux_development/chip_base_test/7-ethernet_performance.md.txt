@@ -1,0 +1,406 @@
+# 以太网性能测试
+
+本章旨在指导如何使用 `iperf3` 工具进行以太网性能测试。可以查阅 [iperf3](../linux_command_manual/cmd_iperf3.md) 了解该命令的详细使用说明。
+
+**以太网性能测试的关注点：**
+
+1. **带宽和吞吐量：** 测试以太网的实际可用带宽，以确定以太网在高负载情况下的性能表现。
+2. **延迟：** 评估数据在以太网上传输时的延迟，特别是在高负载条件下，延迟的增加可能会对实时应用产生负面影响。
+3. **丢包率：** 测试以太网中数据包的丢失率，以确定以太网的稳定性。丢包率过高会影响数据传输的完整性。
+4. **MTU（最大传输单元）：** 验证网卡 MTU 配置及端到端路径能否正确收发不同档位的满载荷数据包。
+
+## 吞吐量测试
+
+### 测试原理
+
+以太网性能测试依赖于客户端和服务器之间的数据传输操作。具体原理如下：
+
+1. **服务器端：** 使用 `iperf3` 监听指定端口，等待客户端连接。服务器通过记录接收的数据量和时间间隔，计算实际带宽和吞吐量。
+2. **客户端：** 客户端主动连接服务器，并以指定的速率和间隔发送数据包，模拟网络流量负载。
+3. **统计信息：** 测试过程中，`iperf3` 会记录关键数据，包括带宽、延迟、丢包率、重传次数等，帮助分析网络性能。
+
+### 准备工作
+
+ ![image-20250108-201939.png](./_static/_images/7-ethernet_performance/image-20250108-201939.png)
+
+1. **选择连接方式：** `开发板`- `电脑`直连或者`开发板` - `开发板` 直连。
+2. **确定服务器和客户端：** 开发板做客户端和服务端都可以，对端设备可以是个人电脑（PC），也可以是另一块开发板。
+3. **确定网段：** 配置为相同网段的 IP 地址。
+
+<div class="note">
+<strong> 注意：</strong> 本章节内测试的配置<u>仅供参考</u>，用户需根据其实际硬件情况调整测试配置。
+</div>
+
+### 示例配置
+
+在本测试中配置如下：
+
+- **连接方式 ：** `开发板`- `电脑`直连。
+- **服务器（PC）：** IP 地址为 `192.168.1.195`  
+- **客户端（开发板）：** IP 地址为 `192.168.1.10`  
+
+执行命令测试 PC 和开发板的以太网连通性：
+
+```bash
+ping -I eth0 192.168.1.195
+```
+
+执行结果：
+
+```bash
+PING 192.168.1.195 (192.168.1.195) from 192.168.1.10 eth0: 56(84) bytes of data.
+64 bytes from 192.168.1.195: icmp_seq=1 ttl=128 time=1.54 ms
+64 bytes from 192.168.1.195: icmp_seq=2 ttl=128 time=1.28 ms
+64 bytes from 192.168.1.195: icmp_seq=3 ttl=128 time=1.57 ms
+64 bytes from 192.168.1.195: icmp_seq=4 ttl=128 time=1.40 ms
+```
+
+### 测试方法
+
+#### 步骤一：启动服务器
+
+在 PC 上使用 `iperf3` 启动服务器。首先，前往[iperf 官网](https://iperf.fr/iperf-download.php) 下载 iperf3 安装包并完成安装。
+
+在 Windows 系统上，通过命令提示窗口（cmd）执行命令：
+
+```bash
+iperf3 -s -p 5002
+```
+
+启动日志：
+
+```bash
+-----------------------------------------------------------
+Server listening on 5002
+-----------------------------------------------------------
+```
+
+客户端连接成功后的日志：
+
+```bash
+PING 192.168.1.195 (192.168.1.195) from 192.168.1.10 eth0: 56(84) bytes of data.
+64 bytes from 192.168.1.195: icmp_seq=1 ttl=128 time=1.54 ms
+64 bytes from 192.168.1.195: icmp_seq=2 ttl=128 time=1.28 ms
+64 bytes from 192.168.1.195: icmp_seq=3 ttl=128 time=1.57 ms
+64 bytes from 192.168.1.195: icmp_seq=4 ttl=128 time=1.40 ms
+```
+
+#### 步骤二：启动客户端
+
+在板端启动 iperf3 客户端，指定要连接的 Server 端的 IP 地址和端口号，然后启动测试。
+
+执行命令：
+
+```bash
+iperf3 -c 192.168.1.195 -i 1 -t 600 -p 5002
+```
+
+<!-- 命令参数说明： `iperf3 -c [server 端 IP 地址] -i [数据打印间隔时间] -t [总运行时间] -p [对应端口号]`。 -->
+
+命令参数说明：
+
+- `-c`: 指定服务器的 IP 地址。
+- `-i`: 数据打印间隔时间（单位：秒）。
+- `-t`: 测试总运行时间（单位：秒）。
+- `-p`: 指定服务器监听的端口号。
+
+执行日志：
+
+```bash
+Connecting to host 192.168.1.195, port 5002
+[  5] local 192.168.1.10 port 40564 connected to 192.168.1.195 port 5002
+[ ID] Interval           Transfer     Bitrate         Retr  Cwnd
+[  5]   0.00-1.00   sec   112 MBytes   941 Mbits/sec   49    211 KBytes
+[  5]   1.00-2.00   sec   112 MBytes   939 Mbits/sec  109    210 KBytes
+[  5]   2.00-3.00   sec   110 MBytes   926 Mbits/sec  163    200 KBytes
+[  5]   3.00-4.00   sec   112 MBytes   936 Mbits/sec   65    218 KBytes
+```
+
+### 测试标准
+
+#### 测试结果
+
+请查阅 [iperf3- 测试结果分析](../linux_command_manual/cmd_iperf3.html#span-id-iperf-result) 了解输出信息各字段含义。
+
+为获得理想的性能测试结果，请确保以下条件：
+
+- 客户端与服务器通过高质量网线直连。
+- 客户端和服务器协商得到 1000M 的速率；
+- 测试时，客户端和服务器无其他高负载任务运行。
+
+目前我们测试出来的性能指标数据如下（仅供参考）：
+
+接收带宽：**870Mbits/sec**
+
+发送带宽：**940Mbits/sec**
+
+## MTU 性能测试
+
+本节介绍如何使用 `iperf3` 对以太网进行 MTU 性能测试，MTU 在以太网中默认为 **1500** 字节。
+
+<div class="note">
+<strong> 说明：</strong> Buildroot 系统自带的 BusyBox <code>ping</code> 不支持 <code>-M do</code>（禁止分片），无法用于严格的 MTU 测试。本章节采用 <code>iperf3 UDP</code> 大包方式进行 MTU 验证。
+</div>
+
+### 测试原理
+
+MTU（Maximum Transmission Unit）表示接口 IP 层允许的最大报文长度（单位：字节；不含以太网帧头）。以太网 MTU 测试包含两个层面：
+
+1. **配置层：** 读取 `/sys/class/net/eth0/mtu`，确认接口 MTU 配置正确。
+2. **路径层：** 使用 `iperf3` 以 **UDP** 模式发送接近 MTU 的数据包，验证端到端路径无丢包。
+
+UDP 载荷长度与 MTU 的对应关系如下：
+
+```
+UDP 载荷长度 = MTU - 28
+```
+
+其中 28 字节为 IP 头（20 字节）+ UDP 头（8 字节）。以上按 IPv4、无 IP Options 计算；若使用 IPv6，需按 IPv6 头长度（通常 40 字节）重新计算。
+
+**测试档位划分：**
+
+| 接口 MTU | iperf3 `-l`（UDP 载荷） | 说明 |
+|----------|-------------------------|------|
+| 576 | 548  | 最小常见 MTU|
+| 1500 | 1472 | 标准以太网 MTU|
+| 3000 | 2972 | 验证开发板发送大帧、PC 端可正常接收（依赖 PC 网卡能力） |
+
+<div class="note">
+<strong> 说明：</strong> 本测试不包含 MTU 9000（Jumbo Frame）。标准 PC 网卡默认 MTU 为 1500，通常不支持接收 9000 字节的超大帧；即便开发板侧设置成功，PC 端 <code>iperf3</code> 也无法正常接收，会出现 100% 丢包。大帧验证以 MTU 3000 档位为准。
+</div>
+
+测试时使用 `-b 100M` 限制发送速率为 100 Mbits/sec，目的是避免 UDP 满速发送导致 CPU 或对端处理不过来而产生与 MTU 无关的丢包，使测试结果更稳定、可复现。建议 MTU 测试前先完成本章 **吞吐量测试**（TCP `iperf3`），确认链路已协商到 1000M，TCP 吞吐量正常（Retr 无明显持续增长）
+
+<div class="note">
+<strong> 注意：</strong> 由于使用了 <code>-b 100M</code> 限速，各档位在相同测试时长内的 <strong>总流量（MBytes）会接近</strong>，这是正常现象。区分不同 MTU 档位应查看 <strong>Datagrams（发送包数）</strong>：MTU 越大，单包越大，在相同带宽下发送的包数越少。
+</div>
+
+### 准备工作
+
+MTU 测试的网络环境与吞吐量测试相同，需确保开发板与 PC 处于同一网段且链路已 up。示例配置如下：
+- **连接方式：** `开发板` - `电脑` 直连。
+- **服务器（PC）：** IP 地址为 `192.168.1.12`，运行 `iperf3 -s -p 5002`
+- **客户端（开发板）：** IP 地址为 `192.168.1.10`
+- **链路协商：** 1000 Mbps 全双工（可通过 `cat /sys/class/net/eth0/speed` 确认）
+
+### 测试方法
+
+#### 步骤一：启动服务器
+
+在 PC 上启动 `iperf3` 服务器（测试过程中保持运行）：
+
+```bash
+iperf3 -s -p 5002
+```
+
+#### 步骤二：启动客户端
+
+**MTU 576 测试**
+
+在开发板上设置 MTU 并执行 UDP 测试：
+```bash
+ip link set eth0 mtu 576
+cat /sys/class/net/eth0/mtu    # 确认读回值为 576
+iperf3 -c 192.168.1.12 -p 5002 -u -l 548 -b 100M -t 5 -i 1
+```
+命令参数说明：
+
+- `-u`: 使用 UDP 模式。
+- `-l 548`: UDP 载荷 548 字节（576 - 28）。
+- `-b 100M`: 限制发送带宽为 100 Mbits/sec。
+- `-t 5`: 测试时长 5 秒。
+- `-p 5002`: 服务器端口。
+- `-i 1`：每 1 秒输出一次中间结果。
+
+执行日志：
+
+```bash
+
+
+warning: UDP block size 548 exceeds TCP MSS 524, may result in fragmentation / drops
+Connecting to host 192.168.1.12, port 5002
+[  5] local 192.168.1.10 port 57791 connected to 192.168.1.12 port 5002
+[ ID] Interval           Transfer     Bitrate         Total Datagrams
+[  5]   0.00-1.00   sec  11.9 MBytes   100 Mbits/sec  22806
+[  5]   1.00-2.00   sec  11.9 MBytes   100 Mbits/sec  22810
+...
+- - - - - - - - - - - - - - - - - - - - - - - - -
+[ ID] Interval           Transfer     Bitrate         Jitter    Lost/Total Datagrams
+[  5]   0.00-5.00   sec  59.6 MBytes   100 Mbits/sec  0.000 ms  0/114037 (0%)  sender
+[  5]   0.00-5.00   sec  59.6 MBytes   100 Mbits/sec  0.021 ms  0/114037 (0%)  receiver
+```
+
+**MTU 1500 测试**
+
+```bash
+ip link set eth0 mtu 1500
+cat /sys/class/net/eth0/mtu    # 确认读回值为 1500
+iperf3 -c 192.168.1.12 -p 5002 -u -l 1472 -b 100M -t 5 -i 1
+```
+
+执行日志：
+
+```bash
+warning: UDP block size 1472 exceeds TCP MSS 1448, may result in fragmentation / drops
+Connecting to host 192.168.1.12, port 5002
+[  5] local 192.168.1.10 port 50264 connected to 192.168.1.12 port 5002
+[ ID] Interval           Transfer     Bitrate         Total Datagrams
+[  5]   0.00-1.00   sec  11.9 MBytes   100 Mbits/sec  8490
+...
+- - - - - - - - - - - - - - - - - - - - - - - - -
+[ ID] Interval           Transfer     Bitrate         Jitter    Lost/Total Datagrams
+[  5]   0.00-5.00   sec  59.6 MBytes   100 Mbits/sec  0.000 ms  0/42457 (0%)  sender
+[  5]   0.00-5.00   sec  59.6 MBytes   100 Mbits/sec  0.050 ms  0/42457 (0%)  receiver
+
+iperf Done.
+```
+
+<div class="note">
+<strong> 提示：</strong> 出现 <code>exceeds TCP MSS</code> 的 warning 是 iperf3 的通用提示，UDP MTU 测试中可忽略。关注 receiver 行的 <code>Lost/Total Datagrams</code> 字段。
+</div>
+
+
+
+**MTU 3000 测试**
+
+用于验证对端能否稳定接收较大帧：
+
+```bash
+ip link set eth0 mtu 3000
+cat /sys/class/net/eth0/mtu    # 确认读回值为 3000
+iperf3 -c 192.168.1.12 -p 5002 -u -l 2972 -b 100M -t 5 -i 1
+```
+
+执行日志：
+
+```bash
+warning: UDP block size 2972 exceeds TCP MSS 2948, may result in fragmentation / drops
+Connecting to host 192.168.1.12, port 5002
+[  5] local 192.168.1.10 port 51943 connected to 192.168.1.12 port 5002
+[ ID] Interval           Transfer     Bitrate         Total Datagrams
+[  5]   0.00-1.00   sec  11.9 MBytes  99.9 Mbits/sec  4204
+[  5]   1.00-2.00   sec  11.9 MBytes   100 Mbits/sec  4206
+...
+- - - - - - - - - - - - - - - - - - - - - - - - -
+[ ID] Interval           Transfer     Bitrate         Jitter    Lost/Total Datagrams
+[  5]   0.00-5.00   sec  59.6 MBytes   100 Mbits/sec  0.000 ms  0/21027 (0%)  sender
+[  5]   0.00-5.00   sec  59.6 MBytes   100 Mbits/sec  0.056 ms  0/21027 (0%)  receiver
+
+iperf Done.
+
+```
+<div class="note">
+<strong> 注意：</strong> MTU 3000 测试发送的是约 3000 字节的 IP 报文。PC 端网卡需能接收对应大小的帧；若 receiver 出现丢包，除检查开发板 MTU 外，还需确认 PC 网卡是否支持 Jumbo Frame，必要时在 PC 端同步设置 MTU 。
+</div>
+
+**测试完成后恢复默认 MTU**：
+
+```bash
+ip link set eth0 mtu 1500
+cat /sys/class/net/eth0/mtu # 确认读回值与设定值一致。
+
+# PC 端（若大帧测试时修改过 MTU），则也要恢复。
+```
+
+### 测试标准
+
+#### 配置检查
+
+- 默认 MTU 为 **1500**，`ip link set eth0 mtu <值>` 设置成功，读回值与设定值一致。
+- receiver 端 UDP 丢包率为 **0%**（`0/N (0%)`）。
+- 设置目标 MTU 后，并使用对应的 `-l` 值（576→548，1500→1472，3000→2972）。
+
+#### 测试目标 MTU 对比
+
+在 `-b 100M -t 5` 条件下，各档位 **Datagrams 必须不同**；总流量（MBytes）和 Bitrate 因限速会接近。
+
+| MTU | `-l` | Datagrams（约） | 丢包率 | 结论 |
+|-----|------|-----------------|--------|------|
+| 576 | 548 | ~114,000 | 0% | **PASS** |
+| 1500 | 1472 | ~42,500 | 0% | **PASS** |
+| 3000 | 2972 | ~21,000 | 0% | **PASS** |
+
+
+<div class="note">
+<strong> 注意：</strong> 若 MTU 已改为 1500 但仍使用 <code>-l 548</code>，发送的仍是小尺寸包，无法验证 1500 MTU 目标，且 Datagrams 会与 576 档位接近（约 11 万包）。<strong>每个档位必须同时使用对应的 MTU 和 <code>-l</code> 值。</strong>
+</div>
+
+## 常见问题
+
+### 1. 为什么 `iperf3` 客户端无法连接到服务器？
+
+- **原因分析：**
+  1. 客户端和服务器未在同一网段，或 IP 地址配置错误。
+  2. 防火墙阻止了 `iperf3` 使用的端口。
+  3. 服务器未正确启动或未监听指定端口。
+
+- **解决方法：**
+  1. 确保客户端和服务器的 IP 地址处于同一网段，且能通过 `ping` 命令相互通信。
+  2. 检查防火墙设置，允许 `iperf3` 使用的端口通信（例如，`5002`）。
+  3. 确保服务器端已正确执行 `iperf3 -s` 命令并在监听。
+
+### 2. 为什么测试带宽低于预期值？
+
+- **原因分析：**
+  1. 网络硬件如网卡不支持千兆速率，或未协商到千兆速率。
+  2. 客户端或服务器运行了其他高负载任务，影响了性能。
+
+- **解决方法：**
+  1. 检查设备硬件支持千兆以太网，必要时强制网卡协商为千兆速率。
+  2. 测试前，关闭客户端和服务器上可能占用网络或系统资源的其他任务。
+
+### 3. 为什么测试过程中出现高丢包率？
+
+- **原因分析：**
+  1. 测试网络环境存在干扰，或网线质量较差。
+  2. 测试设备的网络配置（如缓冲区大小）不符合要求。
+
+- **解决方法：**
+  1. 使用高质量网线，并确保连接稳固无干扰。
+  2. 调整网络配置，例如增大 TCP 缓冲区：
+
+    ```bash
+    sysctl net.core.rmem_max #查看接收缓冲区（rmem_max）的最大值
+    sysctl net.core.wmem_max #查看发送缓冲区（wmem_max）的最大值
+    sysctl -w net.core.rmem_max=2500000 #设置接收缓冲区（rmem_max）的最大值为 2,500,000 字节
+    sysctl -w net.core.wmem_max=2500000 #设置发送缓冲区（wmem_max）的最大值为 2,500,000 字节
+    ```
+
+### 4. 如何解决 `iperf3` 运行时显示“Address already in use”错误？
+
+- **原因分析：**
+  此错误通常是因为服务器端口已经被占用，可能是另一个 `iperf3` 实例未关闭。
+
+- **解决方法：**
+  1. 确保服务器端未运行其他 `iperf3` 实例，或使用不同端口启动：
+
+     ```bash
+     iperf3 -s -p <新端口号>
+     ```
+
+  2. 检查并结束占用端口的进程：
+
+     ```bash
+     netstat -tuln | grep 5002
+     kill <进程 ID>
+     ```
+
+### 5. 为什么 MTU 测试各档位的 MBytes 和 Bitrate 看起来一样？
+
+- **原因分析：**
+  测试使用了 `-b 100M` 限制发送带宽，在相同测试时长（如 5 秒）内，各档位的总流量约 59.6 MBytes，Bitrate 约 100 Mbits/sec，因此数值接近。
+
+- **解决方法：**
+  区分 MTU 档位应查看 **Datagrams（发送包数）**，而非 MBytes。MTU 576 约 11 万包，MTU 1500 约 4.2 万包，MTU 3000 约 2.1 万包。同时确认每个档位使用了正确的 `-l` 值（MTU - 28）。
+
+### 6. 为什么不测试 MTU 9000？
+
+- **原因分析：**
+  MTU 9000 属于 Jumbo Frame，要求链路两端网卡均支持超大帧。标准 PC 网卡默认 MTU 为 1500，通常无法接收 9000 字节的帧；开发板侧即使设置 `ip link set eth0 mtu 9000` 并发送 `-l 8972` 的 UDP 包，PC 端 `iperf3` 会出现 receiver 端 100% 丢包或收不到数据。
+
+- **解决方法：**
+  本测试以 MTU 3000 作为大帧验证档位。若业务场景确需 Jumbo Frame，需确认对端网卡与交换机均支持，并在两端同步设置 MTU 后再测试。
+
+<div class="note">
+<strong> 提示：</strong> 若以上方法未能解决问题，请参考 <a href="https://iperf.fr/">iperf3 官方文档</a> 或相关技术论坛，获取更多支持。
+</div>

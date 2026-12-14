@@ -1,0 +1,260 @@
+# U 盘升级功能
+
+## 概述与介绍
+
+### 简介
+
+ U 盘升级功能让用户可以通过在设备开机时插入 U 盘，自动完成系统镜像的更新。此功能无需复杂的操作，便于用户快速更新到最新的系统版本，提升使用体验和效率。
+
+### 必要条件
+
+- U 盘必须使用 FAT32 格式的文件系统。
+- 升级所需的镜像文件应放置在 U 盘根目录下的 `update_img` 目录中。
+- U-Boot 需开启 **`CONFIG_USB_UPDATE`**、**`CONFIG_USB_STORAGE`**，并确保开发板 U-Boot 能够正常启动，以支持系统顺利升级。
+- 设备插入 U 盘后，需通过 **冷启动**（断电重启，`reset_reason=COLD_BOOT`）才会触发自动升级。
+- 当前版本支持：**全镜像升级**、**全镜像分片升级**、**分区升级**。
+
+## 功能介绍
+
+### 升级类型
+
+U 盘升级支持以下三种方式，同一目录请勿混放多种冲突镜像。
+
+- **1.全镜像升级**：将整个系统镜像文件（包括 `emmc_disk.img`、`nand_disk.img` ）放置在 U 盘的 update_img 目录下，设备开机后，U 盘自动识别并升级整个系统镜像。
+  - 支持的文件名：`emmc_disk.img`（eMMC）、`sd_disk.img`（SD）、`nand_disk.img`（SPI NAND）；另支持 `emmc_disk.simg`（eMMC 稀疏镜像）、`miniboot_all.img`（eMMC raw）。
+
+- **2.<span id="split-full-image-upgrade"/>全镜像分片升级**：当全镜像超过 FAT32 单文件 4GB 限制时，可将该镜像切分为多个文件，U 盘升级时  U-Boot 按编号顺序拼接后写入目标设备。
+  - 编号从 **0** 开始，必须 **连续**（0、1、2 …，不可缺号）。
+  - 后缀为纯数字（`00` 与 `0` 等价）。
+  - 最多支持 **32** 片。
+  - 分片对象为 **raw 镜像**，不支持对 `.simg` 分片。
+
+  分片制作示例（在 PC 或 Linux 服务器上执行）：
+
+  ```bash
+  split -b 3500M -d -a 2 emmc_disk.img emmc_disk.img.
+  ```
+
+  命令参数说明：
+
+  | 参数 | 说明 |
+  |------|------|
+  | `split` | Linux 文件切分工具 |
+  | `-b 3500M` | 按大小切分，每片约 3500 MiB（1M = 1024×1024 字节），建议单片小于 4GB，以适配 FAT32 单文件限制 |
+  | `-d` | 使用数字作为分片后缀（0、1、2 …），而非默认的 aa、ab … |
+  | `-a 2` | 数字后缀长度为 2 位，生成 `00`、`01` …（U-Boot 中 `00` 与 `0` 等价） |
+  | `emmc_disk.img` | 待切分的源镜像（输入文件） |
+  | `emmc_disk.img.` | 输出文件名前缀；工具自动追加后缀，生成 `emmc_disk.img.00`、`emmc_disk.img.01` 等 |
+
+ 切分完成后可用以下命令校验完整性：
+
+  ```bash
+  cat emmc_disk.img.* > /tmp/restored.img
+  cmp emmc_disk.img /tmp/restored.img && echo "分片正确"
+  ```
+**说明：** `cmp` 用于逐字节比较两个文件是否完全相同。
+- **3.分区升级**：支持 **GOLDEN**、**AB** 和 **备份** 分区升级，可将<分区名>.img（如 `boot.img`、`system.img` 等）放置在 U 盘的 `update_img` 目录下，设备开机后，U-Boot 根据文件名前缀匹配分区表并升级。
+
+### 升级目录结构
+
+```
+U盘根目录/
+└── update_img/
+    ├── emmc_disk.img          # 全镜像升级（eMMC）
+    ├── emmc_disk.img.00       # 或全镜像分片升级
+    ├── emmc_disk.img.01
+    ├── boot.img               # 或分区升级
+    └── ...
+```
+### 升级方法
+
+#### 步骤1：准备升级镜像文件
+
+将升级所需的镜像文件放置在 U 盘的 update_img 目录内，文件名必须符合以上要求。
+
+#### 步骤2：插入U盘
+
+将 U 盘插入设备的 USB 接口，并进行**断电重启**（热重启不会触发升级）。
+
+#### 步骤3：开机
+
+设备开机后，U 盘将被自动识别，开始升级系统镜像。
+
+升级过程将持续一段时间，升级过程中，设备将无法正常使用，请耐心等待。
+
+升级完成后，设备将自动重启，系统镜像将更新为最新版本。
+### 串口日志参考
+
+正常进入升级流程时，串口可看到类似日志：
+
+```
+[USB update] Start...
+[USB update] found 3 split parts for emmc_disk.img
+[USB update]   part00: emmc_disk.img.00 size ...
+[USB Update] Part[addr:0x0] Bgn: image_name[emmc_disk.img.00] ...
+USB Update: Success ...............
+Now Reset Uboot
+```
+
+无 U 盘或无有效镜像时：
+
+```
+[USB update] No USB storage, skip update
+```
+
+或：
+
+```
+[USB update] Folder [/update_img/] not found, skip update
+[USB update] No valid image found, skip update
+```
+
+## 升级步骤
+
+本节给出 U 盘升级功能的推荐验证步骤，以 eMMC 存储介质为例，如下：
+### 升级前检查
+
+执行升级前，建议确认：
+
+1. U-Boot 命令行中存在 **`usbupdate`** 命令（执行 `help` 查看）；
+2. 升级镜像来源可靠，且已在测试环境验证可正常启动；
+3. U 盘已格式化为 FAT32，`update_img` 目录已创建。
+
+---
+
+### 全镜像升级
+
+1. 将 `emmc_disk.img` 放入 U 盘 `update_img/` 目录。
+2. 插入 U 盘，冷启动。
+3. 观察串口出现 `[USB update] Start...` 及刷写进度日志。
+4. 等待自动重启，进入系统后执行 `cat /proc/version` 或检查预期版本标识。
+
+---
+
+### 全镜像分片升级
+
+1. 对 `emmc_disk.img` 执行分片，在 Linux 服务器执行：
+
+   ```bash
+   split -b 3500M -d -a 2 emmc_disk.img emmc_disk.img.
+   ```
+
+   各参数含义见上文 [全镜像分片升级](#split-full-image-upgrade) 中的命令参数说明表。
+
+2. 将 `emmc_disk.img.00`、`emmc_disk.img.01` … 全部放入 `update_img/`（**不要**同时放完整 `emmc_disk.img`）。
+3. 插入 U 盘，冷启动。
+4. 观察串口是否打印 `found N split parts for emmc_disk.img`。
+
+---
+
+### 分区升级
+
+1. 准备与当前分区表匹配的 `boot.img`。
+2. 仅将 `boot.img` 放入 `update_img/`。
+3. 插入 U 盘，冷启动。
+4. 观察串口是否打印 `MMC update part image: boot.img`。
+
+---
+
+### 手动执行 usbupdate 升级
+
+1. 插入含合法镜像的 U 盘。
+2. 进入 U-Boot 命令行，执行：
+
+   ```
+   usbupdate
+   ```
+
+3. 观察升级日志与结果。
+
+## 移植指南
+
+本章介绍 U 盘升级功能在 Uboot 下的实现代码。开发者只需确保 Uboot 正确配置和准备必要的镜像文件，同时确保 FAT32 格式的 U 盘可用即可。
+
+### 代码路径
+
+```
+./common/Kconfig
+./uboot/cmd/Makefile
+./uboot/cmd/usb_autoupdate.c
+./uboot/arch/arm/mach-horizon/x5/x5_board.c
+```
+
+- `Kconfig`          ：添加 `CONFIG_USB_UPDATE` 选项，以控制是否编译 U 盘升级功能。
+- `Makefile`         ：添加编译 U 盘升级功能。
+- `usb_autoupdate.c` ：实现了 U 盘升级功能的核心代码。
+- `x5_board.c`       ：实现了开机启动时启用 U 盘升级功能。
+
+
+### 代码集成
+
+1. 复制核心代码：将 `usb_autoupdate.c` 文件复制到 ./uboot/cmd/ 目录下。
+2. 修改 `Makefile` 文件：在 `Makefile` 文件中，添加 `usb_autoupdate.o` 到 `obj-$(CONFIG_USB_UPDATE)` 变量中。
+
+    ![Makefile.png](./_static/_images/42-Auto_update_system_by_USB_storage/Makefile.png)
+
+3. 修改 `x5_board.c` 文件：在 `x5_board.c` 文件中，添加 `usbupdate` 命令，并通过 `CONFIG_USB_UPDATE` 宏来控制是否编译 U 盘升级功能。
+
+    ![x5_board.png](./_static/_images/42-Auto_update_system_by_USB_storage/x5_board.png)
+
+4. 修改 `Kconfig` 文件：在 `Kconfig` 文件中，添加 `CONFIG_USB_UPDATE` 选项。
+
+    ![Kconfig.png](./_static/_images/42-Auto_update_system_by_USB_storage/Kconfig.png)
+
+5. Uboot 需配置相应参数，以支持 U 盘自动升级功能, 请执行以下命令以打开 Uboot 图形化配置界面：
+
+    ```bash
+    ./bd.sh uboot menuconfig
+    ```
+
+    命令执行成功后，将弹出 Uboot 的图形配置界面，您可以在此界面中设置 U 盘自动升级功能。
+
+   - 进入到 `Update support` 菜单，并勾选 `Auto update by USB storage devices` 选项以启用 U 盘自动升级功能：
+
+   ![uboot_menuconfig.png](./_static/_images/42-Auto_update_system_by_USB_storage/uboot_menuconfig.png)
+
+   ![uboot_menuconfig_2.png](./_static/_images/42-Auto_update_system_by_USB_storage/uboot_menuconfig_2.png)
+
+   - 保存并退出 Uboot 配置界面，编译并烧写 Uboot 镜像到设备中。
+
+### 升级流程图：
+
+![bringup.png](./_static/_images/42-Auto_update_system_by_USB_storage/bringup.png)
+
+
+## 常见问题
+
+### 如何判断设备是否支持 U 盘自动升级功能？
+
+可以通过查看 Uboot 命令行界面是否有 `usbupdate` 命令，如果有，则表示设备支持 U 盘自动升级功能。
+
+### 插了 U 盘却没有升级
+
+请依次检查：
+
+- 是否为 **冷启动**（断电重启），热重启不会触发。
+- U 盘是否为 **FAT32** 格式。
+- 镜像是否放在 **`update_img`** 目录下（注意路径与大小写）。
+- 文件名是否符合支持的整盘/分片/分区命名规则。
+- U-Boot 是否已开启 `CONFIG_USB_UPDATE` 并重新烧写。
+### 检查升级结果
+
+升级完成后，您可以通过以下方式检查升级结果：
+
+- 通过串口查看设备日志，确认升级是否成功。
+- 通过 `df -h` 命令查看 U 盘挂载情况。
+- 通过 `cat /proc/version` 命令查看系统版本。
+
+### 升级失败
+
+如果升级失败，请检查：
+- U 盘是否正确放置镜像文件（ 确保在 `update_img` 目录下）。
+- 通过串口查看设备日志是否有相关错误信息。
+- 确保 Uboot 能够正常启动，以支持系统顺利升级。
+- 确保设备在插入 U 盘后，需通过冷启动方式，才能进入升级模式。
+- 确认镜像文件完整（分片可用 `cat` + `cmp` 校验）。
+
+
+### `emmc_disk.img` 单文件超过 4GB
+
+当镜像超过单文件 4GB 限制时，请采用 **全镜像分片升级**：使用 `split` 将 `emmc_disk.img` 切分，并把所有分片文件放入 `update_img` 目录，具体命令与参数说明参见上文 [全镜像分片升级](#split-full-image-upgrade) 一节。

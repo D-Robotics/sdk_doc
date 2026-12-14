@@ -1,0 +1,2160 @@
+# Revision History
+
+| Version | Revision Date | Revision Notes                                |
+|--------|---------------|-----------------------------------------------|
+| 0.1    | 2024.6.13     | Initial release                               |
+| 0.5    | 2024.6.19     | Modify - Revised formatting and individual icon reference issues |
+| 1.00   | 2024.7.1      | Semantic format modification                  |
+|        |               |                                               |
+
+# X5 ISP Calibration Tool Overview
+
+The X5 ISP calibration tool is a utility designed for calibrating X5 ISP cameras.
+
+This document is intended for customers who have already integrated the corresponding camera into the X5 SDK, assisting in adjusting the sensor to suit the camera interface. The objective is to achieve optimal processing of sensor data within the X5 ISP by calibrating multiple sensor parameters and tuning the X5 ISP software driver, thereby enhancing image quality.
+
+## Composition of the ISP Calibration Tool
+
+The current X5 ISP calibration toolkit includes the following components:
+
+- Calibration Tools
+
+  - **Black Level Correction**: Corrects black level in images, including compression, decompression, and PD point correction.
+
+  - **Lens Shade Correction**: Adjusts Lens Shading correction to compensate for vignetting and sensor crosstalk commonly produced by most mobile phone lenses.
+
+  - **Color Calibration**: Adjusts the color correction matrix to produce accurate colors under various lighting conditions.
+
+  - **Auto White Balance**: Calculates parameters for the automatic white balance software control loop.
+
+  - **Noise Calibration**: Characterizes the temporal noise level of the sensor module. The evaluation result is a Noise Level Function (NLL) describing the relationship between temporal noise standard deviation and pixel intensity. The generated text can be exported for use in NLL-related registers of the X5 ISP DPF module.
+
+  - **Chromatic Aberration Correction**: Computes correction parameters for the CAC hardware function.
+
+  - **Supplemental Tools**
+    - **Color Checker Synthesizer**: Generates images of a ColorChecker Chart or ColorChecker SG Chart. These images can be used with the color calibration tool when actual images under certain conditions cannot be captured in the lab.
+
+    - **Image Rectifier**: Helps remove distortion from images. A typical use case for this tool is correcting color checker images captured at 45°/0° alignment for further analysis in IMATEST.
+
+    - **XML Generator**: Converts calibration data into XML files.
+
+## Operating System Compatibility
+
+The X5 ISP calibration tool is available for Microsoft Windows environments. It supports both 32-bit and 64-bit Windows operating systems.
+
+**Note**: The ISP calibration tool is currently under continuous development. The following instructions and UI may change.
+
+# System Requirements
+
+## Compatible IP
+
+ISP8000 v1.2.0 or later
+
+## Software Requirements
+
+X5 ISP Calibration Tool version 2.1.4 or later.
+
+# Installation and Launch
+
+## Calibration Tool Installation and Launch
+
+1. Install the MCRInstaller.exe runtime library. The runtime library must be installed before using the calibration tool. The MCR runtime version should be 9.14.0.2206163 (R2023a). You can download the runtime using the following link: [MATLAB Runtime R2023a](https://ssd.mathworks.com/supportfiles/downloads/R2023a/Release/0/deployment_files/installer/complete/win64/MATLAB_Runtime_R2023a_win64.zip)
+
+2. Launch the tool.
+
+> After installing the runtime, copy the tool directory to a designated location on your hard drive. Then launch the tool by executing the corresponding .exe file within the tool directory. No additional installation is required. The tool will launch a console window and display the GUI window.
+>
+> To update to a newer version, simply copy the new tool version into the existing directory; there is no need to uninstall the previous version.
+
+# Main Calibration Workflow
+
+![](_static/_images/calibration_tool_guide/image2.jpeg)
+
+Figure 3.1‑1 X5 ISP Calibration Tools
+
+The main calibration workflow corresponds to the order of options on the calibration tool's main screen. Clicking the links will jump directly to the tool descriptions.
+
+1. Black Level Correction
+
+2. Lens Shade Correction
+
+3. Color Calibration
+
+4. Auto White Balance
+
+5. Noise Calibration
+
+6. Chromatic Aberration Correction – Optional
+
+Additionally, supplementary tools are available for calibration.
+
+7. Color Checker Synthesizer
+
+8. Image Rectifier
+
+9. XML Generator
+
+# <span id="otaRequestStart"/> Black Level Correction
+
+The black level correction module subtracts dark current from image data. CMOS sensors always have some black level offset, meaning that pixel values do not read zero in the absence of light. This black level can be easily calibrated by capturing corresponding RAW images.
+
+## Capturing Raw Images for Black Level Calibration
+
+1. Cover the sensor with a black box or black object to ensure no light enters the sensor.
+
+2. Enable the BLC function on the sensor.
+
+3. Set the sensor's exposure mode to manual.
+
+4. For each exposure setting in the table below, capture five RAW photos with gain steps of 1, from 1 to maximum (e.g., 16), and integration time steps of 10ms, from 10ms to maximum (e.g., 30ms):
+
+| **Gain** | **Integration Time** **(10ms/step)** |
+| -------- | ------------------------------------ |
+| 1        | 10ms                                 |
+| 1        | 20ms                                 |
+| 1        | 30ms                                 |
+| 2        | 10ms                                 |
+| 2        | 20ms                                 |
+| 2        | 30ms                                 |
+| . . .    | 10ms to MAX                          |
+| 15       | 10ms to MAX                          |
+| 16       | 10ms to MAX                          |
+
+5. Create folders in the following format:
+
+> Gain\_\<gain\>\_T\_\<time\>
+
+1) \<gain\> is the exposure gain of the captured raw data.
+
+2) \<time\> is the exposure time of the captured raw data (in seconds).
+
+For example: Gain_4_T_0.03 indicates an exposure gain of 4 and an exposure time of 0.03 seconds (or 30ms).
+
+## Using the Black Level Correction Tool
+
+In the main window of the calibration tool, click the "**Black Level Correction**" option.
+
+![](_static/_images/calibration_tool_guide/image3.png)
+
+Figure 5.2‑1 Black Level Correction Button
+
+A "**Please Input BLC Parameters**" window will appear, as shown in Figure 5.2‑2.
+
+![](_static/_images/calibration_tool_guide/image4.png)
+
+Figure 5.2‑2 Please Input BLC Parameters Window
+
+1. Click the "**Select**" option to choose the BLC raw data folder.
+
+2. Alignment Position Text Box: Enter the actual Bayer pattern format.
+
+3. Set input bit width and output bit width, valid range is `[8-32]` bits.
+
+4. Set resolution: width and height.
+
+5. Click "**OK**" to start calculating black level for the specified data.
+
+6. Merge Channels Checkbox: If checked, the user will obtain merged BLC measurements for R, Gr, Gb, B; if unchecked, the user will obtain separate measurements for R, Gr, Gb, B.
+
+7. **Normal File Out / Extended File Out**: If normal file output is selected, blc_para.txt will be output; if extended file output is selected, BLC values for R, Gr, Gb, and B under different gains and times will be output separately.
+
+Next, a graph of "Black Level vs Integration Time" will be displayed, as shown in Figure 5.2‑3.
+
+![](_static/_images/calibration_tool_guide/image5.png)
+
+Figure 5.2‑3 Black Level vs Integration Time Graph
+
+## Load Data
+
+The **LoadData** menu in the upper-left corner of the BLC window contains the following options:
+
+![](_static/_images/calibration_tool_guide/image6.png)
+
+Figure 5.3‑1 Load Data Menu
+
+- **GetCompressData**: Load compressed data.
+
+> Input data must be in the format shown in Figure 5.3‑2.
+>
+> After inputting data, you can select the "Curve" option to continue the correction process. For more details on the "**Curve**" option, see the [Curve](./calibration_tool_guide.html#span-id-curve-curve) section.
+
+![](_static/_images/calibration_tool_guide/image7.png)
+
+Figure 5.3‑2 Compression Data Format Input Example
+
+- **GetEpdData**: Load decompressed data.
+
+> Input data must be in the format shown in Figure 5.3‑3. BLC values depend on the black level correction values input by the user and can be recalculated based on different bit widths.
+>
+> After inputting data, you can select the "Curve" option to continue the correction process. For more details on the "**Curve**" option, see the [Curve](./calibration_tool_guide.html#span-id-curve-curve) section.
+
+![](_static/_images/calibration_tool_guide/image8.png)
+
+Figure 5.3‑3 Decompression Data Format Input Example
+
+- **GetPDCfg**: Recover pixel values of PD points in the original image using peripheral point interpolation.
+
+> After clicking this option, a window as shown in Figure 8 will pop up.
+>
+> Due to differences in sensor and image cropping parameters, the positions of PD points may vary, but the arrangement and distribution rules of PD points remain unchanged. Therefore, parameters in Figure 5.3‑4 must be defined to compensate for these differences.
+
+![](_static/_images/calibration_tool_guide/image9.png)
+
+Figure 5.3‑4 PD Correction Setting
+
+The parameters displayed in the window are explained as follows:
+
+- PD_AREA_X: Width of each block. PD point positions are used to split the original image into several blocks of equal size, then locate the PD point positions within each block.
+
+- PD_AREA_Y: Height of each block.
+
+- First_pd_x: X-direction offset distance of each block.
+
+- First_pd_y: Y-direction offset distance of each block.
+
+> Due to the staggered arrangement of PD points, some blocks at the image edges may be smaller and have incomplete PD points. To ensure all blocks can be divided into the same size, First_pd_x and First_pd_y need to be set.
+
+![](_static/_images/calibration_tool_guide/image10.png)
+
+Figure 5.3‑5 First Shift of Original PD Area
+
+- shift_mark\[16\]
+
+> Locates the coordinates of each pair of PD points contained in each divided block. The number of values is based on the number of PD points per block. Taking Figure 5.3‑6 as an example, it contains 4 pairs of PD points.
+>
+> shift_mark\[16\] = {6,3, 14,3, 2,11, 10,11,0...0}
+>
+> shift mark: used to locate the offset pairs of each PD point in the block.
+
+![](_static/_images/calibration_tool_guide/image11.jpeg)
+
+Figure 5.3‑6 Block of PD Area
+
+- Shift_L_R_X: X-direction offset between the first PD point and its right-side point in the block.
+
+- Shift_L_R_Y: Y-direction offset between the first PD point and its right-side point in the block.
+
+> Distance between left and right PD points of each pair. After locating the left PD point, the position of the right PD point equals
+
+![image-20240905220451358](./_static/_images/calibration_tool_guide/image-20240905220451358.png)
+
+- Pd_num_x and Pd_num_y: Number of PD pairs in the x and y directions respectively for each block.
+
+> Each block contains Pd_num_x \* Pd_num_y PD points.
+
+After defining all parameters, you can click the "Preprocessing" menu to upload RAW images. For more details on the "Preprocessing" menu, refer to the [Preprocessing](./calibration_tool_guide.html#span-id-pretreatment-preprocessing) section.
+
+## <span id="curve"/> Curve
+
+The **Curve** option, located to the right of the LoadData menu, is used to implement black level correction. After clicking this option, the tool will prompt the user to select a raw folder. After selection, the program will recursively traverse all RAW images in the parent and subfolders.
+
+After selecting compressed data, click the "**Compress**" option in the **Curve** menu, but do not select RAW images. Then the expansion curve will be automatically generated.
+
+![](_static/_images/calibration_tool_guide/image12.jpeg)
+
+## <span id="pretreatment"/> Preprocessing
+
+After setting parameters in the window that pops up after clicking "**GetPDCfg**" in the LoadData menu, select the "**PdCorrect**" option in the preprocessing menu to choose the source PD-RAW image, as shown in Figure 5.5‑1.
+
+![](_static/_images/calibration_tool_guide/image13.png)
+
+Figure 5.5‑1 PD-Raw File Choosing
+
+# <span id="LS_Tool"/> Lens Shading Correction Tool
+
+The Lens Shading correction tool is used to compensate for vignetting and sensor crosstalk commonly produced by most mobile phone lenses. Inexpensive lenses often exhibit shadow artifacts in the corners of images. Lens Shading correction is the second step in sensor calibration. The results of Lens Shading correction will directly affect the subsequent two modules of sensor calibration (color calibration and auto white balance), so it is essential to ensure correct Lens Shading correction calibration.
+
+This tool requires an image of a uniformly illuminated pure white or gray chart as input. Lens Shading correction block parameters are extracted from this image by fitting correction parameters to observed shading artifacts.
+
+It is very important that the image is uniformly illuminated; otherwise, the derived parameters will also correct for non-uniform illumination. Such non-uniform illumination will introduce unwanted artifacts in actual images. Additionally, the image must not be overexposed. This can be checked by viewing the pixel values in the center of the test image. These pixel values should not exceed 220 (for 8 bits per pixel).
+
+The recommended test image input format is RAW, which can be stored as \*.pgm or \*.raw file formats. The tool can accept other formats, but users may easily introduce unnecessary errors in the image and derived parameters. Additionally, a non-zero black level will also introduce errors in calculations. Therefore, the test image must undergo black level correction but no other processing.
+
+The LSC tool provides several options before processing the test image. The following sections will describe these options.
+
+## Capturing Raw Images for Lens Shading Correction
+
+### Raw Image Capture Setup
+
+Lens Shading compensation images must meet the following requirements:
+
+- Uniform illumination across the entire image
+
+- No patterns or textures on the gray or white chart
+
+- Exposure must be set so that the highest pixel value at the image center is approximately 220 (for 8 bits per pixel)
+
+- Use a light source producing daylight (\>5000 K)
+
+- Turn off ambient lighting to avoid reflections on the chart
+
+Standard light boxes are not suitable for capturing images due to non-uniform illumination. The following figure shows an example of a suitable setup. Here, a spherical transmissive illuminator with over 96% uniform light distribution is used.
+
+![](_static/_images/calibration_tool_guide/image14.png)
+
+Figure 6.1‑1 Example Setup for LSC Test Image
+
+Steps:
+
+1. Set up the light source: A/CWF/TL84/D50/D65.
+
+2. Cover the sensor-facing side of the light source with a diffuser to ensure uniform illumination. A DNP light box is recommended.
+
+3. Adjust exposure gain and integration time to generate pixel values in the range of 30~220 for 8-bit cases.
+
+4. Capture one image in RAW format.
+
+5. Change the light source.
+
+6. Repeat steps 1–4.
+
+## Using the Lens Shading Correction Tool
+
+The Lens Shading correction tool is used to determine Lens Shading parameters for a specific sensor module for use with the X5 ISP camera interface. The tool calculates parameters that must be written into X5 ISP registers.
+
+The X5 ISP must be configured to the desired image resolution because the calculated parameters depend on the image resolution. Different parameters are required for each supported resolution and must be written into X5 ISP registers during initialization and after changing sensor resolution.
+
+In the main window of the calibration tool, click the "**Lens Shade Correction**" option to open the **LSC Parameter Optimizer** window.
+
+![](_static/_images/calibration_tool_guide/image15.png)
+
+Figure 6.2‑1 Lens Shade Correction Button
+
+To get started quickly, load the test image into the tool as described in the [**Load Image Menu section**](./calibration_tool_guide.html#span-id-load-image-menu-load-image) and **[RGB Bayer Pattern Layout section](./calibration_tool_guide.html#span-id-rgb-pattern-rgb-pattern-selection)**, using default settings for all other options to derive LSC (Lens Shading Correction) parameters. After clicking the "**Start**" option and defining the output filename for parameters, the tool will calculate the parameters and write them to the specified text file. The GUI of the LSC tool is shown in Figure 6.2‑2.
+
+![](_static/_images/calibration_tool_guide/image16.png)
+
+Figure 6.2‑2 LSC Parameter Optimizer
+
+## <span id="Load_Image_Menu"/> Load Image
+
+The Load Image menu item is used to load test images into the tool. The recommended test image file formats are .pgm or .raw, containing RAW format. All file formats listed in Table 7.3‑1 Supported File Formats are acceptable. If a file format other than RAW is used, ensure the image has undergone no processing except black level correction. If the .raw file format is used, the **Width, Height, Bit** fields are required.
+
+The critical input is the bit field, which relates to the **Bit** of the sensor used. If this number is entered incorrectly, the image will display with incorrect brightness, and the calculated parameters will also be incorrect.
+
+![](_static/_images/calibration_tool_guide/image17.png)
+
+Figure 6.3‑1 LSC Parameter Optimizer (Top of Dialog)
+
+If the raw image contains defective pixels, these pixels should be filtered out using a median filter before using the image for Lens Shading correction; therefore, the "**Median Filter**" checkbox should always be checked. Otherwise, the derived parameters may be affected by defective pixels.
+
+![](_static/_images/calibration_tool_guide/image18.jpeg)
+
+Figure 6.3‑2 Median Filter
+
+**Median Filter** is enabled by default and is typically recommended to be enabled.
+
+## <span id="RGB_Pattern"/> RGB Pattern Selection
+
+![](_static/_images/calibration_tool_guide/image19.png)
+
+Figure 6.4‑1 RGB Bayer Pattern Layout
+
+If the input image is in RAW format, the Bayer pattern layout must be specified by selecting the appropriate radio option. The default setting is GRGR, BGBG, meaning the image starts with the pattern shown in Figure 6.4‑2.
+
+![image-20240905220618253](./_static/_images/calibration_tool_guide/image-20240905220618253.png)
+
+Figure 6.4‑2 Bayer Pattern Example of GRGR and BGBG
+
+## <span id="CCT"/> (Optional) CCT
+
+If you want to inherit the information described in Section 6.6 and automatically generate XML as described in [XML Generator](./calibration_tool_guide.html#generate-default-calibration-parameter-files-in-xml), you need to select the current color temperature (CCT) of the RAW image, as shown in Figure 6.5‑1.
+
+![](_static/_images/calibration_tool_guide/image20.png)
+
+Figure 6.5‑1 LSC Parameter Optimizer
+
+If no CCT type is selected, the default D50 will be used directly. In this case, XML must be manually generated via configuration folders and txt files, as introduced in [XML Generator](./calibration_tool_guide.html#generate-default-calibration-parameter-files-in-xml), because automatically generated XML may produce unexpected data.
+
+## <span id="Inherit_BLC"/> Inherit BLC Basic Information
+
+![](_static/_images/calibration_tool_guide/image21.jpeg)
+
+Figure 6.6‑1 LSC Parameter Optimizer
+
+After selecting the "**Inherit blc basic Info box**" checkbox:
+
+- If the BLC module has been calibrated, offset, width, height, bit, and Bayer pattern information will be automatically inherited.
+
+- If the BLC module has not been calibrated, default values will be used.
+
+For information about the BLC module, refer to the [Black Level Correction](./calibration_tool_guide.html#span-id-otarequeststart-black-level-correction) section.
+
+## Correction Method
+
+![](_static/_images/calibration_tool_guide/image22.png)
+
+Figure 6.7‑1 Correction Method
+
+If the test image shows the same color across the entire image, select "**one plane vignetting only**". In this case, a single set of common parameters will be calculated for all color components.
+
+If the test image shows different colors at the corners of the image, select "**four plane**" to eliminate these color artifacts. In this case, a separate set of parameters will be calculated for each color component R, G, and B.
+
+## Offset Subtraction
+
+![](_static/_images/calibration_tool_guide/image23.png)
+
+Figure 6.8‑1 Offset Subtraction
+
+If the test image was captured without black level correction, black level offset values can be set in the LSC tool before starting parameter calculation. Separate black level values can be specified for red, green, and blue. Use the same offset values as those used in the color calibration tool.
+
+## Knot Positions
+
+![](_static/_images/calibration_tool_guide/image24.jpeg)
+
+Figure 6.9‑1 Knots Distribution and Grid Part 1
+
+![](_static/_images/calibration_tool_guide/image25.png)
+
+Figure 6.9‑2 Knots Distribution and Grid Part 2
+
+The **Knot Positions** option allows defining the grid knot positions used by the X5 ISP's internal bilinear correction function. Horizontal and vertical knot positions can be manually defined as percentages of image size. The default settings consider that Lens Shading usually has higher gradients at image edges, so the grid needs denser spacing at the edges for better function fitting.
+
+The X5 ISP hardware provides 16x16 and 32x32 grid sections (17x17 knots and 32x32 knots). Therefore, 16x16 or 32x32 can be selected based on the ISP hardware version.
+
+Figure 6.9‑3 shows an overview of the 16x16 LSC section in X5 ISP hardware.
+
+![](_static/_images/calibration_tool_guide/image26.png)
+
+Figure 6.9‑3 16x16 Lens Shading Correction Sectors
+
+Knot positions are always symmetric with respect to the frame. That is, sections X1 and X16 or sections Y2 and Y16 have the same dimensions. Therefore, only the 9x9 knot positions in the upper-left quadrant need to be specified. Knot positions in the other three quadrants are automatically mirrored. Knot positions also support 33x33 nodes, allowing the grid to directly cover the entire image. To match hardware, the 32x17 option is also supported, allowing the grid to cover the entire image in the x-direction and the upper half of the image in the y-direction.
+
+The default knot position settings for most sensor modules yield good results.
+
+### Automatic Initial Knot Positioning
+
+![](_static/_images/calibration_tool_guide/image27.png)
+
+Figure 6.9‑4 Offset Subtraction
+
+If the **Automatic initial knot positions** checkbox is selected, the tool will attempt to find optimal knot positions based on a Laplacian of Gaussian filter applied to the test image. The optimal knot positions are then estimated using derivatives within the image.
+
+**Automatic initial knot positioning** is enabled by default.
+
+### Optimize Knot Positions
+
+![](_static/_images/calibration_tool_guide/image28.png)
+
+Figure 6.9‑5 Optimize Knot Positions (Non-Linear)
+
+The **Optimize knot positions (non-linear)** section activates a nonlinear iterative search algorithm that attempts to further optimize parameter fitting beyond previously obtained results. This optimization step is usually unnecessary and rarely produces better results, so it is disabled by default. If enabled, the tool's runtime will significantly increase. The maximum number of iterations can be manually adjusted by changing the **Max. iterations** text field.
+
+### ALSC Knot Positions
+
+![](_static/_images/calibration_tool_guide/image29.png)
+
+ALSC uniform grid matches software-level automatic LSC, forcing uniform grid distribution to ensure interpolated correction.
+
+## Bilinear Spline Fitting
+
+![](_static/_images/calibration_tool_guide/image30.png)
+
+Figure 6.10‑1 Bilinear Spline Fitting
+
+**Bilinear Spline Fitting** is enabled by default because test images usually contain some noise and image distortion. The result of Bilinear Spline Fitting is a smoother curve. The number of sampling points for fitting can be increased using the **Max. points per bilinear surface** text field. Increasing sampling points also increases tool runtime.
+
+**Lambda** controls the continuity condition of sample point values and adjusts sample values at image corners. If abnormal pixels are generated at image corners after LSC calculation, users can reduce lambda to help alleviate this.
+
+The smaller the lambda value, the more likely noise induced by LSC gain will occur. Therefore, if lambda cannot balance abnormal pixels and noise, users can directly click the **Smooth Gain** option to avoid abnormal LSC gain at corners.
+
+Spline fitting is enabled by default under the given parameters when the tool starts.
+
+## Maximum Compensation Ratio
+
+![](_static/_images/calibration_tool_guide/image31.jpeg)
+
+Figure 6.11‑1 Maximum Compensation Ratio
+
+By default, **Ratio Max** is 4x, meaning the maximum compensation ratio from center to corner is 4 times. Larger compensation ratios of 6x, 8x, or 16x can also be set.
+
+## Light Fall-Off
+
+![](_static/_images/calibration_tool_guide/image32.png)
+
+Figure 6.12‑1 Light Fall-Off
+
+Vignette compensation can be specified as a percentage. This value is specified in the "Compensation" text field. The default value is 100%, meaning LSC parameters fully compensate for vignetting. Choosing a value below 100% means vignetting will not be completely removed from the image. For example, 80% compensation means that corners of the image will retain at least 80% of pixel intensity relative to the center after compensation. This helps reduce noise amplification at the image periphery. Additionally, the compensated vignette shape can be specified in the **Drop-off** dropdown menu (cosine and triangle).
+
+Although the degree of vignette compensation can be specified, color shading caused by pixel crosstalk and lens infrared filters is always fully compensated.
+
+The default **Light fall-off** is set to 100% compensation and cosine drop-off.
+
+## Color Shading and Luma&Color Shading
+
+![](_static/_images/calibration_tool_guide/image33.png)
+
+Click the **Color Shading** option to avoid generating color shading. If the **Color Shading** option is enabled, only color shading will take effect.
+
+Click the **Luma&Color Shading** option to avoid generating both luminance and color shading. In fact, previous LSC processes included only luminance shading. If the **Luma&Color Shading** option is enabled, both luminance and color shading will take effect.
+
+## Start Option
+
+After defining the required options in the GUI, press the **Start** option in the lower-right corner of the tool, as shown in Figure 6.14‑1.
+
+![](_static/_images/calibration_tool_guide/image34.png)
+
+Figure 6.14‑1 The Start Button This will open a file selector box where you need to define the text file that stores the parameters by entering the appropriate file name. The tool calculates LSC parameters based on the specified options. The calculation takes some time to complete based on the specified options and the processing power of the PC. Progress can be monitored in a command window that opens during tool initialization. After the calculation is completed, the resulting parameters will be displayed in the 3D graphics window, as shown in Figure 6.14‑2.
+
+![](_static/_images/calibration_tool_guide/image35.png)
+
+Figure 6.14‑2 3D Graphical Output for Parameter Set After One Plane Optimization
+
+### <span id="LSC_tool"/> Sample output of Lsc tool
+
+Figure 6.14‑3 shows an example parameter set generated from a test image of a diffuser light box illuminator.
+
+```
+%***************************************************************************
+%*                        LSC parameter optimizer                          *
+%***************************************************************************
+LSC_CALIB_IMAGE_NAME = 'pict063_A.pgm'; LSC_CALIB_IMAGE_BayerLayout = 'RGGB';
+LSC_sectors = 16;  % Using 2x8 sectors in each direction. % Automatic grid refinement chosen!
+LSC_Compensation_Percentage = 100; LSC_Compensation_Shape = 'cosine';
+% Data for hardware programming:
+% ------------------------------
+LSC_planes = 4;  % Using FOUR planes for LSC
+LSC_No = 10; LSC_Xo = 15; LSC_Yo = 15;
+LSC_SECT_SIZE_X = [115  126  137  150  164  185  204  215];
+LSC_SECT_SIZE_Y = [ 92   97  106  117  129  135  146  150];
+LSC_RESOLUTION_X = 2592; LSC_RESOLUTION_Y = 1944; LSC_BLS_BIT_DEPTH = 16;
+LSC_BLS_R = 4096;  % based on 16-bits LSC_BLS_Gr = 4096;
+LSC_BLS_Gb = 4096; LSC_BLS_B = 4096;
+% Tables for hardware programming:
+% --------------------------------
+
+LSC_SAMPLES_red =
+[2871	2606	2444	2315	2199	2109	2042	1973	1938	1972	2042	2131	2214	2307	2427	2540	2699
+2696	2463	2333	2222	2109	2005	1912	1841	1825	1855	1927	2014	2122	2228	2334	2453	2577
+2540	2382	2258	2124	2018	1899	1797	1721	1693	1734	1806	1910	2024	2148	2243	2351	2487
+2434	2285	2160	2035	1902	1776	1669	1583	1551	1583	1668	1778	1894	2026	2148	2269	2384
+2354	2200	2073	1937	1788	1668	1539	1440	1393	1441	1534	1662	1792	1918	2063	2172	2284
+2264	2121	1978	1834	1699	1555	1416	1303	1254	1291	1398	1538	1681	1818	1959	2095	2212
+2203	2057	1918	1764	1609	1459	1306	1181	1139	1174	1284	1434	1594	1741	1883	2016	2160
+2156	2016	1866	1702	1554	1391	1220	1104	1052	1090	1196	1360	1516	1670	1821	1968	2115
+2147	2006	1845	1691	1534	1362	1199	1070	1024	1056	1165	1328	1494	1657	1810	1950	2102
+2183	2023	1872	1707	1556	1383	1217	1089	1035	1071	1182	1343	1512	1669	1820	1971	2108
+2221	2063	1919	1753	1597	1439	1283	1151	1100	1132	1244	1397	1554	1706	1855	2006	2147
+2283	2123	1987	1818	1681	1518	1374	1252	1197	1230	1339	1477	1632	1781	1930	2079	2198
+2346	2213	2061	1921	1757	1621	1488	1378	1320	1362	1453	1590	1723	1864	2018	2144	2298
+2459	2298	2149	2005	1853	1719	1597	1492	1454	1478	1573	1682	1819	1955	2095	2220	2355
+2567	2370	2233	2103	1960	1825	1708	1621	1576	1607	1686	1797	1921	2054	2175	2299	2447
+2698	2478	2309	2181	2044	1921	1815	1726	1697	1717	1793	1907	2011	2134	2258	2386	2528
+2921	2575	2409	2249	2140	2028	1913	1837	1807	1811	1904	1988	2118	2224	2332	2464	2645];
+
+LSC_SAMPLES_greenAtRedLine =
+[2476	2242	2129	2023	1943	1856	1778	1736	1716	1730	1811	1897	1984	2084	2198	2284	2420
+2313	2147	2051	1949	1854	1765	1702	1635	1619	1650	1712	1811	1925	2025	2114	2220	2332
+2206	2090	1977	1878	1789	1700	1611	1560	1529	1564	1642	1742	1844	1966	2063	2158	2275
+2122	2009	1905	1810	1706	1607	1519	1442	1416	1454	1543	1660	1770	1890	1999	2088	2210
+2069	1942	1834	1725	1622	1519	1410	1337	1294	1340	1432	1559	1685	1817	1924	2037	2139
+1992	1875	1769	1657	1541	1426	1315	1218	1181	1219	1335	1469	1613	1734	1858	1967	2095
+1958	1830	1724	1595	1477	1360	1225	1124	1091	1132	1240	1395	1538	1683	1810	1934	2048
+1936	1820	1699	1572	1448	1313	1176	1069	1034	1078	1189	1351	1509	1649	1794	1904	2038
+1927	1813	1696	1565	1444	1305	1168	1056	1024	1061	1178	1340	1499	1652	1786	1906	2033
+1960	1835	1721	1595	1468	1342	1196	1093	1055	1100	1210	1377	1528	1676	1814	1933	2063
+2016	1885	1777	1654	1533	1412	1275	1174	1133	1175	1290	1440	1596	1734	1859	1999	2098
+2066	1952	1839	1719	1611	1489	1376	1275	1240	1284	1386	1537	1664	1806	1938	2046	2173
+2131	2029	1913	1808	1703	1600	1488	1402	1371	1409	1503	1633	1755	1893	2008	2112	2231
+2235	2106	2006	1895	1794	1689	1600	1525	1504	1531	1624	1730	1852	1965	2093	2183	2303
+2336	2173	2081	1977	1883	1786	1704	1631	1613	1647	1727	1825	1946	2063	2160	2251	2380
+2475	2274	2157	2053	1969	1875	1782	1723	1703	1733	1807	1914	2022	2122	2232	2326	2443
+2654	2388	2241	2149	2058	1965	1895	1837	1837	1851	1937	2020	2119	2225	2308	2425	2560];
+
+LSC_SAMPLES_greenAtBlueLine =
+[2481	2243	2125	2019	1930	1841	1750	1717	1693	1726	1796	1880	1975	2088	2198	2290	2424
+2308	2136	2045	1934	1829	1747	1665	1583	1573	1625	1684	1797	1915	2021	2119	2226	2342
+2202	2088	1969	1866	1768	1673	1576	1527	1495	1530	1622	1733	1837	1961	2071	2167	2290
+2125	2003	1899	1798	1687	1581	1485	1410	1391	1431	1526	1643	1766	1891	1997	2099	2213
+2068	1935	1832	1719	1607	1496	1387	1304	1273	1317	1426	1553	1677	1818	1927	2046	2154
+1993	1880	1765	1652	1529	1413	1293	1198	1161	1206	1323	1467	1616	1735	1866	1978	2107
+1966	1830	1722	1593	1473	1348	1209	1112	1079	1126	1240	1396	1545	1687	1824	1948	2070
+1941	1822	1698	1569	1440	1311	1171	1064	1031	1077	1191	1357	1516	1660	1804	1922	2054
+1930	1817	1699	1565	1445	1304	1166	1057	1024	1068	1183	1349	1516	1670	1799	1930	2064
+1969	1846	1729	1601	1475	1350	1206	1099	1068	1107	1227	1393	1547	1699	1837	1966	2089
+2024	1894	1791	1663	1540	1422	1285	1188	1148	1194	1315	1464	1625	1761	1887	2031	2133
+2080	1960	1854	1735	1629	1504	1396	1297	1267	1316	1421	1574	1700	1839	1980	2078	2213
+2146	2045	1926	1824	1720	1622	1513	1435	1407	1458	1550	1681	1794	1934	2058	2153	2273
+2243	2122	2027	1916	1822	1716	1642	1569	1562	1592	1686	1789	1897	2020	2141	2230	2346
+2355	2190	2102	1996	1906	1820	1738	1681	1670	1718	1791	1882	2001	2113	2216	2307	2417
+2492	2292	2179	2081	2003	1913	1839	1789	1782	1823	1894	1994	2080	2193	2283	2376	2506
+2665	2405	2261	2172	2072	1999	1930	1884	1900	1919	1996	2068	2172	2253	2353	2466	2600];
+
+LSC_SAMPLES_blue =
+[2187  1959  1883  1779  1720  1632  1581  1526  1508  1515  1570  1640  1709  1797  1894  1984  2106
+2070  1915  1832  1744  1661  1602  1538  1476  1450  1469  1511  1587  1680  1765  1868  1958  2054
+1962  1856  1763  1687  1607  1530  1468  1411  1384  1411  1464  1530  1623  1722  1823  1900  2014
+1882  1785  1698  1604  1533  1449  1390  1341  1311  1328  1385  1467  1557  1651  1755  1842  1939
+1811  1713  1621  1527  1456  1381  1320  1250  1218  1245  1318  1405  1494  1582  1691  1793  1886
+
+1758	1655	1559	1470	1389	1317	1236	1173	1127	1172	1249	1352	1440	1538	1651	1748	1826
+1711	1610	1515	1424	1337	1259	1175	1091	1074	1108	1196	1295	1405	1512	1614	1730	1813
+
+
+1672	1579	1483	1385	1309	1221	1126	1046	1024	1066	1154	1276	1389	1499	1606	1706	1810
+1686	1568	1470	1386	1302	1210	1120	1034	1024	1063	1157	1284	1402	1502	1621	1732	1830
+1677	1581	1491	1395	1312	1234	1136	1070	1046	1092	1188	1315	1424	1532	1647	1750	1850
+1702	1605	1520	1424	1359	1276	1194	1124	1113	1160	1260	1378	1485	1593	1700	1798	1888
+1742	1648	1569	1488	1414	1334	1279	1213	1206	1257	1345	1459	1554	1658	1768	1856	1962
+1806	1709	1622	1543	1481	1433	1354	1324	1307	1367	1444	1542	1632	1736	1840	1930	2000
+1873	1755	1682	1625	1548	1482	1439	1411	1411	1458	1526	1623	1704	1811	1907	1986	2087
+1946	1819	1760	1680	1619	1560	1522	1484	1504	1562	1612	1719	1783	1885	1969	2057	2141
+2037	1895	1806	1753	1697	1640	1600	1568	1574	1632	1694	1772	1844	1944	2027	2117	2206
+2195	1964	1886	1800	1762	1693	1660	1643	1665	1706	1772	1835	1936	1983	2108	2169	2279];
+
+```
+
+Figure 6.14‑3 Example Parameter Set
+
+Descriptions of the various parts of the output of the LSC tool are displayed in the table in Table 6.14‑1.
+
+| **Section** **Name** | **Description**                                              |
+| -------------------- | ------------------------------------------------------------ |
+| LSC_SECT_SIZE_X      | horizontal (X) sector sizes for  first quadrant of the image in pixels |
+| LSC_SECT_SIZE_Y      | vertical (Y) sector sizes for  first quadrant of the image in pixels |
+| LSC_XGRAD_1plane     | gradients to programmed into X5 ISP registers for X  direction |
+| LSC_YGRAD_1plane     | gradients to programmed into X5 ISP registers for Y  direction |
+| LSC_SAMPLES_1plane   | sample values for the knots of the correction  grid to be programmed into X5 ISP registers |
+
+Table6.14‑1 Description of LSC Tool Output Sections
+
+## Apply lsc to images
+
+![](_static/_images/calibration_tool_guide/image36.png)
+
+Figure 6.15‑1 Apply LSC to Image
+
+After the LSC (Lens Shading Correction) parameter calculation is completed, an output file will be generated, such as the description in the [Sample Output of LSC Tools](#span-id-lsc-tool-sample-output-of-lsc-tool) chapter. The parameters in this output file can be visually checked by applying them to the test image. To do this, the test image must be preloaded. Click the "**Apply LSC to Image**" option and select the generated parameter file. The LSC tool's Image window will then display the corrected test image and display a two-dimensional visualization of the selected parameter set.
+
+## Accuracy in Rtl
+
+![](_static/_images/calibration_tool_guide/image37.png)
+
+Figure 6.16‑1 Accuracy in RTL
+
+"**Accuracy in RTL**" Partly used to adapt the LSC (Lens Shading Correction) tool to different versions of X5 ISP (Image Signal Processor).
+
+## Open Image in Window
+
+![](_static/_images/calibration_tool_guide/image38.jpeg)
+
+Figure 6.17‑1 Open Image in Window
+
+The " **open image in window**" option is used to open the displayed image in a separate window. This allows the image to be scaled and the pixel values ​​of the image are displayed.
+
+## Save Image to File
+
+![](_static/_images/calibration_tool_guide/image39.png)
+
+Figure 6.18‑1 Save Image to File
+
+Clicking the "**save image to file**" option will open a dialog box that allows the displayed image to be saved to the file for further processing or viewing.
+
+# <span id="Color_Calibration"/> Color Calibration
+
+Most consumer products provide images in a specified color space, most commonly sRGB. The sensor-specific color space generated by CMOS sensors is different from sRGB. Therefore, the color space of the camera sensor must be removed. This is achieved by using color correction matrix and automatic white balance (AWB) gain. The color calibration tool is used to adjust the color correction matrix of the X5 ISP to generate the correct colors under different lighting conditions and to calculate the sensor-specific color profile. The color profile is a combination of the transformation matrix and individual red, green, and blue gains in the X5 ISP processing chain. The color profile is calculated based on the measured spectrum of the light source and the spectral response of the sensor. This is done by taking images of known color cards (called ColorChecker, formerly known as Gretag Macbeth ColorChecker) under defined lighting conditions.
+
+This section provides step-by-step tutorials on how to use the color calibration tool.
+
+## Color calibration -original image shooting
+
+1. Set up the ColorChecker chart in the center of the field of view.
+
+2. Set the light source: H/A/CWF/TL84/D50/D65/D75. Note: D65 light source is recommended.
+
+3. Adjust the sensor focal length to align ColorChecker.
+
+4. Adjust the exposure gain and integration time to generate pixel values ​​in the range of [30..220] (in 8 bit cases).
+
+5. Make sure that the white block value of ColorChecker is less than 208 (8 bits) and the black block value is greater than the black level correction value.
+
+6. Take images in original format under different exposure settings.
+
+7. Replace the light source (H/A/CWF/TL84/D50/D65/D75).
+
+8. Repeat steps 2-7.
+
+### Setting ColorChecker
+
+For greater accuracy, it is recommended to use the ColorChecker® SG (semi-gloss) chart as shown in Figure 7.1‑1 during the color calibration process.
+
+![](_static/_images/calibration_tool_guide/image40.png)
+
+Figure 7.1‑1 ColorChecker SG Chart
+The SG chart has 140 color patches, while the standard ColorChecker chart shown in Figure 7.1‑2 only offers 24; however, the standard ColorChecker is enough for color calibration.
+
+![](_static/_images/calibration_tool_guide/image41.png)
+
+Figure 7.1‑2 ColorChecker SG Chart
+
+The SG charts are placed in a 45°/0° arrangement in the light box. Therefore, the light source illuminates the chart directly from above and the camera takes the photo from a 45° angle. This results in a more even lighting, reducing the reflection of the light source itself (gloss effect), and measuring the true reflection of the chart.
+
+![](_static/_images/calibration_tool_guide/image42.png)
+
+Figure 7.1‑3 45°/0° SG Chart/Light Source Arrangement
+
+![](_static/_images/calibration_tool_guide/image43.png)
+
+Figure 7.1‑4 Lightbox Arrangement in the Lab
+This arrangement causes trapezoidal deformation of the chart in the image. This deformation is compensated in the color calibration tool.
+
+Another problem is the non-uniform light distribution of the light box and the lens shading effect of the sensor. Compensate these effects by taking images of light distribution. With light distribution as an additional input, the color calibration tool can compensate for these effects. Therefore, for each image, a second image showing light distribution needs to be taken from the same location. This image is called a background image in the color calibration tool.
+
+**Note**: The background behind ColorChecker cannot have any structure or texture; only a pure gray background is allowed. If the background behind ColorChecker is not gray, the tool will calculate the wrong parameters.
+
+![](_static/_images/calibration_tool_guide/image44.png) ![](_static/_images/calibration_tool_guide/image45.png)
+
+Figure 7.1‑5 Sample Snapshot and Snapshot of Light Distribution
+
+The color calibration tool also needs to know the black level of the captured image. The black levels of R, Gr, B, and Gb must be input as parameters into the graphical user interface (GUI).
+To determine the black level, take an image when the lens is completely covered (for example, with a piece of black paper). Other images should use the same X5 ISP configuration. Different configurations can lead to different black levels.
+
+Make sure that Auto Exposure (AE) is off, as AE causes the gain to increase to maximum, which introduces too much noise and changes the black level.
+
+Then, if you know the arrangement of Bayer patterns, you can use the graphics program to determine the black level. For additional information on how to extract individual pixel values, see the paragraph below on PGM file format.
+
+![C:\Users\HUA~1.ZHA\AppData\Local\Temp\ksohtml134724\wps1.png](_static/_images/calibration_tool_guide/image46.png)
+
+Figure 7.1‑5 Snapshot for Black Level Determination
+
+The EXAMPLE_COLOR_CALIBRATION folder contains some example images taken under the above conditions.
+
+The summary is as follows:
+
+- Using ColorChecker SG Charts
+
+- 45°/0° arrangement method
+
+- For each image, take a second image showing the light distribution (keep the exact position)
+- Take a black level image (off AE, same frame timing)
+
+### X5 ISP configuration
+
+You should have sufficient resolution when shooting images. The recommended minimum resolution is 1024x768, with about 20x20 pixels for the topmost block in the original image (10x10 pixels per channel).
+
+To avoid any processing by the X5 ISP or JPEG encoder, the image should be written from the sensor in raw data format to a portable grayscale (.PGM) file. There is no recognized image format to store raw Bayer data. PGM is a simple format for grayscale images. This format is used to hold raw Bayer data. The advantage is that the image can be opened using any graphic program and provides access to individual pixel data. The disadvantage is that the image is displayed in grayscale (not color). No demosaic processing was performed. When zooming in, you can see the Bayer pattern. The values ​​of each pixel of all channels can be determined: red (R), green (Gr), blue (B), and green (Gb).
+
+The exposure must be set to no more than 80% of the maximum pixel value of the image. Otherwise it is possible to enter the nonlinear saturation range of the sensor. Therefore all pixel values ​​in the white block should not exceed 204 (8-bit output) to maintain sufficient distance from the saturation range.
+Using AE (Auto-Exposure) often results in underexposed or overexposed images. AE did not adjust to good results for the measurement problems that were suitable for our analysis. Adjusting the loop setpoint in actual implementations does not provide sufficiently fine adjustments. However, preliminary illumination estimation can be performed using AE. Open AE first to take the first image (even use JPEG images, which is faster). View what AE is programmed in the sensor register. View pixel values ​​in the picture. Insert new settings from the sensor register.
+
+Summarize:
+
+- Resolution\>= 1024x768
+
+- Original Image
+
+- PGM format
+
+- Pixel value \<205
+
+## Use the color calibration tool
+
+The color calibration tool is used to adjust the color correction matrix of the X5 ISP to generate the correct colors under different lighting conditions and to calculate the sensor-specific color profile. The color profile is a combination of the transformation matrix and the individual red, green, and blue gains in the X5 ISP processing chain.
+
+Most consumer digital cameras provide images with specified color spaces; the most common color space is sRGB. CMOS sensors produce sensor-specific color spaces, which are different from sRGB. Therefore, the color space of the camera sensor must be converted to the sRGB color space and remove artifacts like chromatic aberration. This is done through the X5 ISP's color correction matrix and automatic white balance (AWB) gain.
+
+The sRGB color space is defined for the CIE standard lighting body D65, so the reference value of sRGB is derived using D65 lighting. By performing linear regression of the colors on the color correction card target, you can find a way to linearly convert the camera RGB space to sRGB space. Therefore, the color calibration tool computes a least squares linear transformation using a calibration image of ColorChecker (standard or SG) taken by the sensor under specific lighting conditions.
+
+The target color space may be any other RGB color space, depending on the reference value loaded as input file into the color calibration tool.
+In the main calibration tool window, as shown in Figure 3.1‑1, click the Color Calibration Options to open the Color Calibration Tool window, as shown in Figure 7.2‑1.
+
+![](_static/_images/calibration_tool_guide/image47.png)
+
+Figure 7.2‑1 Color Calibration Tool GUI
+
+## load
+
+Before processing, at least one color correction card image and reference data need to be loaded. To do this, you can use the "**Load**" menu, which contains items displayed in Figure 7.3‑1 shape.
+
+![](_static/_images/calibration_tool_guide/image48.png)
+
+Figure 7.3‑1 Load Calibration Files
+
+### Load sRGB reference file
+The reference files for the RGB color correction card can be loaded in ASCII format (RGB values ​​are tab-delimited), or in CXF file format supported by MATLAB format (\*.mat) or [X-Rite i1 spectrophotometer](https://www.xrite.com/categories/calibration-profiling/i1-solutions). The MATLAB format can be a matrix of 24x3 (standard ColorChecker) or 140x3 (ColorChecker SG).
+
+The sRGB reference value must be linear (not Gamma correction) and within the range of \[0..1\]. However, if the color correction card's gamut does not fully adapt to the target gamut, a negative value or a value greater than one may appear in the reference list. The colors are sorted by rows and then by columns. The type of reference loaded determines whether the standard or SG color correction card is used during calibration.
+The file SG_sRGB_reference_D65_linear.mat contains the linear sRGB value of ColorChecker SG under D65 lighting. [RGB coordinate reference value for ColorChecker] (https://babelcolor.com/index_htm_files/RGB%20Coordinates%20of%20the%20Macbeth%20ColorChecker.pdf) describes the XYZ value, and the XYZ value for each correction card field under D50 lighting is provided by X-Rite (originally from GretagMabeth). Since the white point of sRGB is D65, the white point is converted from D65 to D50 using Bradford chromatic aberration adaptation conversion. Then, XYZ is converted to sRGB.
+
+If available, it is recommended to load the CXF file directly measured with X-Rite i1. The patches of the color correction card need to be measured line by line and stored in a CXF file. See the SG color correction card reference file CC_SG.cxf.
+Since the calibration is performed on linear data, no Gamma is applied to the reference values. Figure 7.3‑2 shows the **Saturation**slider and the Hue slider. After loading the sRGB reference file, you can adjust the saturation and hue of the RGB reference using the Saturation slider (1.00 means that the saturation remains unchanged, values ​​below and above 1.00 will decrease or increase saturation) and the **Hue**slider. Both operations are performed in the HSV color space.
+
+![](_static/_images/calibration_tool_guide/image49.png)
+
+Figure 7.3‑2 Saturation Slider and Hue Slider
+
+The reference color can be cropped or left unchanged according to the settings of the "**Clip Reference Colors**" check box. This may be important if the color space does not contain all the chromaticities of ColorChecker (for example, this is the case with the sRGB color space). Then, all colors that are outside the color gamut of the color space are cropped. The cropped reference color will be used for calibration (default settings).
+
+![](_static/_images/calibration_tool_guide/image50.png)
+Figure 7.3‑3 ColorChecker SG Gamut Out of Range of the sRGB Gamut
+
+In addition, you can perform color difference white dot adaptation to the reference color by ticking the "**Bradford Chrom. Adapt**" check box. This adaptation method is based on [Bradford Transformation](https://www.marcelpatek.com/color.html).
+
+![](_static/_images/calibration_tool_guide/image51.jpeg)
+
+Figure 7.3‑4 Bradford Chrome Adaptation Checkbox
+
+### Loading Color Checker Image
+
+The file format of the ColorChecker image can be in the original Bayer format or any supported file formats listed in the following table.
+
+| **Format**  | **Full** **Name**                       | **Variants**                                                 |
+| ----------- | --------------------------------------- | ------------------------------------------------------------ |
+| bmp         | Windows Bitmap (BMP)                    | 1-bit, 4-bit, 8-bit, 16-bit,  24-bit, and 32-bit uncompressed images and 4-bit and 8-bit run length encoded  (RLE) images. |
+| gif         | Graphics Interchange Format (GIF)       | 1-bit to 8-bit images.                                       |
+| jpg or jpeg | Joint Photographic Experts Group (JPEG) | Any baseline JPEG  image or  JPEG  image with  some commonly used extensions, including Image Type Bit depth Compression, grayscale 8- or 12-bit lossy, grayscale 8-, 12-,  or  16-bit lossless, RGB 24-  and 36-bit lossy or  lossless. |
+| pbm         | Portable Bitmap (PBM)                   | 1-bit images using either raw (binary) or ASCII (plain) encoding. |
+| pcx         | Windows Paintbrush (PCX)                | 1-bit, 8-bit, and 24-bit images                              |
+| pgm         | Portable Graymap (PGM)                  | ASCII (plain) encoding with arbitrary color depth, or raw (binary) encoding with up to 16 bits per gray value. |
+| png         | Portable Network  Graphics  (PNG)       | 1-bit, 2-bit, 4-bit, 8-bit and 16-bit grayscale images; 8-bit and 16-bit indexed images; and 24-bit and 48-bit RGB images. |
+| pnm         | Portable Anymap (PNM)                   | PNM is not a file format itself. It is a common name for any of the other three members of the Portable  Bitmap family  of image formats: Portable Bitmap (PBM),  Portable Graymap (PGM)  and Portable Pixel Map (PPM). |
+| ppm         | Portable Pixmap (PPM)                   | ASCII (plain) encoding with arbitrary color depth or raw (binary) encoding with up to 16 bits per color component. |
+| ras         | Sun Raster (RAS)                        | 1-bit bitmap, 8-bit indexed, 24-bit true color and 32-bit true color  with alpha data. |
+| tifor tiff  | Tagged Image File Format (TIFF)         | Any baseline image,including 1-bit, 8-bit, and  24-bit uncompressed images; 1-bit, 8-bit,  and 24-bit images with  packed bits compression; 1-bit images  with CCITT compression; and 16-bit grayscale, 16-bit indexed and 48-  bit RGB images. |
+
+Table7.3‑1 Supported File Formats
+
+The original image must be an 8-bit, 10-bit, 12-bit, or 16-bit (uninterpolated) Bayer CFA image, which can be in small-endian or large-endian format.
+
+After loading the color correction card image, you can select [Bayer Pattern Layout](./calibration_tool_guide.html#span-id-rgb-pattern-rgb-pattern-selection) in the appropriate panel in the GUI as shown in Figure 7.3-5.
+
+![](_static/_images/calibration_tool_guide/image52.jpeg)
+
+Figure 7.3‑5 Bayer CFA Pattern Layout Selection
+
+If the layout type is changed, the original image will be reinterpolated. Therefore, it is also possible to determine the RGB Bayer layout for loading the image by trying four possible settings for the Bayer CFA pattern. The best setting for yellow, blue and red color blocks is the optimal setting. The following image is an example of the correct color setting.
+
+![](_static/_images/calibration_tool_guide/image53.png)
+Figure 7.3‑6 Setting Markers for the Color Patches at the Edges
+
+Image alignment can be adjusted by rotating and flipping. Note that the image is preferably linear and no Gamma correction is applied. Therefore, it is highly recommended to use an unprocessed original Bayer image as the input image. The best file format is .pgm.
+
+### Loading background image
+
+If the ColorChecker image was taken in a light box with uneven lighting, an additional image could be loaded to compensate for uneven lighting. This image should be taken in the same conditions as the ColorChecker image, but does not include ColorChecker. This image is called a background image and can also compensate for the lens shadow effect caused by the sensor lens system.
+
+**Note**: The background behind ColorChecker cannot have any structure or texture. Only pure gray backgrounds are allowed. Otherwise the tool will calculate the wrong parameters.
+
+If the background image is not loaded, the background compensation step is skipped.
+
+### Loading Lab-Customer Reference
+If you need to use a custom target value, click the "**Load**" option and select "**Load Lab-Customer References**". The tool will then prompt for an \*.txt file. The file content format is shown in Figure 7.3‑7. Custom target values ​​are in Lab space.
+
+![](_static/_images/calibration_tool_guide/image54.png)
+
+Figure 7.3‑7 Lab-Customer References
+
+### Load the reference image
+
+If you want to use a reference image as a color reference or white balance reference, click the "Load" option and select the "**Load Reference Image" then the tool will allow you to select a reference image. Users can click the "**Ref-CC Img**" option to display and check the image.
+
+## LSC
+
+For sensors that produce significant color lens shadows, the lens shadow compensation parameters generated by the LSC Shade Correction (LSC) tool should be loaded through the LSC menu. By doing so, the color lens shadows will be compensated and the color correction matrix will be more accurate.
+If the loaded LSC configuration file already contains black level compensation (usually this is the case), the black level compensation will use the value given in the LSC configuration file. These values ​​cannot be changed any more in the color calibration tool, and the GUI settings for black levels will be disabled. Otherwise black level compensation will be performed twice, resulting in an incorrect color correction matrix value.
+
+![](_static/_images/calibration_tool_guide/image55.jpeg)
+
+## <span id="inherit_LSC"/> (optional) Inherit LSC information
+
+The process of inheriting LSC information from the lens shadow correction module is similar to the process of inheriting BLC information from the black level correction module, as described in the [Inherit blc Basic Information] (./calibration_tool_guide.html#span-id-inherit-blc-inherit-blc-basic-information) chapter.
+
+![](_static/_images/calibration_tool_guide/image56.jpeg)
+
+Figure 7.5‑1 CCT Type Selection and LSC information Inheritation
+If you want to inherit information, including the values ​​of BLS (offset), Bayer pattern, width, height and bit depth from the Lens Shade Correction (LSC) module, you need to make sure that the type of CCT (Related Color Temperature) selected in the color calibration module is the same as in the LSC module, as described in the [(optional) CCT](./calibration_tool_guide.html#span-id-cct-optional-cct) section.
+
+After selecting the correct CCT type, check the "**Inherit lsc Info**" check box, and the data inherited from the LSC module will be output correctly. In this case, you do not need to load the LSC file, as the tool will automatically read the LSC value generated from the LSC module. Otherwise, you have to load an LSC file. If the original image is taken at 20 or 24 bits, the original image will be slightly darker. Therefore, the user can set the Dgain value to make the image brighter.
+
+## <span id="Anchor_selection"/> Anchor selection
+
+![](_static/_images/calibration_tool_guide/image57.jpeg)
+
+Figure 7.6‑1 Self-Define Input Patch RGB
+After loading the object color correction card image, the user needs to configure the anchor selection method before clicking the **Calibrate**option.
+
+- Automatic selector: default method. Only effective when the image shooting quality is good enough.
+
+- Semi-automatic selector: recommended method.
+
+After clicking the **Calibrate**option, perform the following steps:
+
+1) Click the anchor point.
+
+2) Wait for the automatic selection process to complete.
+
+- Manual selector:
+
+  After clicking the Calibration option, manually select the anchor point and overwrite each color patch.
+
+- Customer Input (RGB Only): Used when the color correction card ROI (region of interest) is too small to be used to extract patch values. You can manually measure the average pixel value of each patch using a third-party tool and write the value to the \*.txt file. The file content should be in the format shown in Figure 7.6‑2.
+
+![](_static/_images/calibration_tool_guide/image58.png)
+
+Figure 7.6‑2 Customer Input RGB Value Format
+
+After clicking the Calibration option, the color calibration tool prompts the user to load the \*.txt file.
+
+## Function
+
+### Choose ROI
+
+Sometimes only color card images are loaded without background images or LSC files. If you need to apply white balance (i.e., white areas), you can manually select the white areas through the "**Select ROI**" function, as shown in Figure 7.7‑1 below.
+
+![](_static/_images/calibration_tool_guide/image59.jpeg)
+
+Figure 7.7‑1 ROI Selection
+
+After selecting the ROI, you can select the **white balance**and the "**Only WB**" check boxes in the **Calibration**panel, as shown in Figure 7.7‑2. The **white balance**check box contains options for **gray world, input wb**and **neutral patches**. If you want to use a custom white balance value, you can manually enter the white balance value by selecting "**input wb**".
+
+If the **white balance check box is selected but the "**Only WB**" check box is not selected, the color correction matrix (CCM) and white balance are calculated. If both **white balance**and "**Only WB**" are selected, only white balance will be calculated.
+![](_static/_images/calibration_tool_guide/image60.png)
+
+Figure 7.7‑2 White Balance Calibration Selection
+
+After configuring these settings, you can select the "**Calibrate**" option as described in the [Calibration] (./calibration_tool_guide.html#span-id-calibrate-calibration) section.
+
+### (Optional) Apply WB CCM
+
+If the user has clicked the "**Load Reference Image" option and loaded the reference image into the tool, then click the "**Select Reference Color Checker**" option. Then, the selection of the color correction card will begin to identify the CC value (the value of the color correction card).
+
+### Select Reference White Balance
+If the user has clicked the "**Load Reference Image" option, load the reference image into the tool, and select the **target WB**option, then click the "**Select Reference WB**" option. The selection process of the White Balance Region of Interest (WB ROI) will begin to identify the value of the reference white balance.
+
+## <span id="Calibrate"/> Calibration
+
+The color calibration process is initiated by pressing the **Calibrate**option located in the lower left corner of the graphical user interface (GUI). If the **automatic picker**introduced in the [Anchor Selection](./calibration_tool_guide.html#span-id-anchor-selection-anchor-selection) chapter is also selected, a cross cursor will be displayed to mark the four-color patches on the edge of ColorChecker.
+
+![](_static/_images/calibration_tool_guide/image61.png)
+
+Figure 7.8‑1 Calibration Panel
+
+After positioning the cursor in the middle of a color patch, you must press the left mouse button to set the mark. After marking all four color patches, the calculation process begins.
+If the **automatic picker**option is not selected, a manual selector is displayed. In this case, a blue grid is displayed, which can be placed on the ColorChecker target. The first time you click the left mouse button to set the initial position, the subsequent left mouse button click will modify the position of the closest grid corner. When the grid is adapted to ColorChecker, the blue square will overwrite the checkerboard field, and the right-click on the mouse option completes the alignment of the selector. Note that the green square in the grid marks the checkerboard field in the upper left corner, and the red square marks the checkerboard field on the right.
+
+Now extract the color from the checkerboard target image and perform the calibration process shown in Figure 7.8‑2.
+
+![](_static/_images/calibration_tool_guide/image62.png)
+
+Figure 7.8‑2 Calibration Pipeline
+
+The input image data was taken with linear sensor curve characteristics (no Gamma correction) and there was no overexposed ColorChecker field.
+The calibration starts with black level compensation, i.e. subtracting four offsets from the red, green and blue channels. Since the spectral responses of the two green pixels in the CFA layout may be different, two offsets are defined for green, but internally compensated using the average of the two values, as the color patches will be averaged. The black level is usually dependent on sensor properties, and the black level of each calibration image should be measured using the black layer pixels in the edge area of ​​the sensor or by taking a completely black image (the lens is covered).
+
+To prepare for the next steps, the brightness of the white and black patches of the photographed ColorChecker are assimilated with the brightness values ​​of the reference black and white checkerboard. Therefore, all shot target colors are scaled and translated by an offset (affine transformation), so that the input and referenced black and white patches have the same brightness. For standard ColorChecker, use white and black fields; for ColorChecker SG, use E5 and J5 fields. White patch assimilation is necessary to preserve overall brightness after color conversion. Black patch assimilation ensures that the contrast of the checkerboard target is the same as the reference value.
+Next, perform automatic white balance (AWB) to correct the white spot by adjusting the gain of each R, G, and B color channel. AWB is achieved by using the gray background of lightbox or by adjusting the neutral (gray) patch of ColorChecker. If the tool does not execute AWB, the **white balance**check box must be unchecked.
+
+Determine the 3x3 color transformation matrix by least squares fitting. Optionally, additional offsets are calculated after the color correction matrix, which can improve the mean square error of the fit. Select an additional offset by selecting the CC Offsets (flare) check box on the calibration panel.
+
+The fit can be weighted so that specific fields can affect the fitting result more, as shown in Figure 7.8‑3.
+
+![](_static/_images/calibration_tool_guide/image63.png)
+
+Figure 7.8‑3 Field Weights
+
+For example, when the weight of the white patch is set to 2, the white patch will have twice the effect on the result than other fields.
+
+If the additional offset value produces cropping in the dark area of ​​the image, offset calculations can be improved by increasing the weight of the black and dark gray patches; however, this will also affect the reproduction of other color patches. Using SG ColorChecker can also improve offset calculations.
+The corresponding tool command window is used to display information messages and error messages. For example, an information message displays the mean square error of the last run and displays "**SSE_withGamma =**". The values ​​under this line provide an indication of the fit quality and can be used as a measure of continuous operation improvement: the lower the value, the better the fit.
+
+If the above "**field weights**" function is used, the mean square error gives an indication of the improvement achieved by comparing the current value to the previous value.
+
+Since the standard ColorChecker is included in the SG type, the weights also apply to the SG type.
+
+Color correction can be optimized in further processing steps. If the "**Optimize in CIELAB" check box is selected, the nonlinear matrix optimization process will be performed after linear regression. The goal of this optimization step is to improve residual delta E\*color error in CIELAB space. Optimization can take several minutes, depending on CPU performance, and progress can be tracked in a command line window.
+Both the camera input and the color correction output are corrected by the output Gamma (2.2 for sRGB) and displayed in the GUI. If a different target color space is selected, the Gamma value can be adjusted. As an additional option, you can select the Gamma curve defined by the external text file by selecting the **MARVIN gamma curve**check box. In this case, a Gamma curve defined by 16 linear segments is used. An example of Gamma curve definition is as follows:
+```
+% Gamma out curve
+gamma_equi = 0;          % equidistant segmentation
+gamma_log = 1;           % logarithmic segmentation
+ISP_gamma_out Y 0  =   0;
+ISP_gamma_out Y 1  =  50;
+ISP_gamma_out Y 2  =  90;
+ISP_gamma_out Y 3  = 150;
+ISP_gamma_out Y 4  = 230;
+ISP_gamma_out Y 5  = 340;
+ISP_gamma_out Y 6  = 440;
+ISP_gamma_out Y 7  = 520;
+ISP_gamma_out Y 8  = 575;
+ISP_gamma_out Y 9  = 660;
+ISP_gamma_out Y 10 = 720;
+ISP_gamma_out Y 11 = 775;
+ISP_gamma_out Y 12 = 864;
+ISP_gamma_out Y 13 = 929;
+ISP_gamma_out Y 14 = 976;
+ISP_gamma_out Y 15 = 1008;
+ISP_gamma_out Y 16 = 1023;
+gammaValue = 1/2.0;     % For displaying and comparing purposes required in the GUI,
+					% if not applicable: set to 1
+```
+
+By pressing the "**Plot Gamuts**" option, the reference and color-corrected linear gamuts are visualized in a 3D RGB plot. To differentiate between the gamuts, the reference gamut is displayed with 90% transparency, and the camera input is shown with 50% transparency.
+
+![](_static/_images/calibration_tool_guide/image64.png)
+
+Figure 7.8‑4 The sRGB Gamut (90% Transparent) and the Color Corrected Gamut
+
+The original and color-corrected images (gamma-corrected) can be viewed in the large image window. Note that the entire calibration process is performed in linear RGB space. Gamma correction is applied after color correction. The sole purpose of this is to display the gamma-corrected results for better visualization and to save the output images.
+
+After calibration is complete, an output figure is displayed showing how well the white balance fits the reference patches. The figure below shows a comparison of the reference gray patch values versus the target corrected gray patch values.
+
+![](_static/_images/calibration_tool_guide/image65.png)
+
+Figure 7.8‑5 Output Figure Showing Gray Patch Comparison
+
+Additionally, Figure 7.8‑6 shows the color residual error represented in CIELAB.
+
+![](_static/_images/calibration_tool_guide/image66.png)
+
+Figure 7.8‑6 Output Figure Showing the Color Correction Residuals (CIELAB Color Space)
+
+## Saving Parameters
+
+After clicking the **Calibrate** option, the computed color correction matrix parameters, white balance gains, and optional offset values are displayed in a separate output window as shown in the figure below.
+
+![](_static/_images/calibration_tool_guide/image67.png)
+
+Figure 7.9‑1 Example Parameter Output
+
+By pressing the **Save parameters (ASCII)** option in the output window, the parameters can be saved to a text file. This saved file can later be used by the AWB tool and to write matrix values into the X5 ISP registers.
+
+## Save Image Menu
+
+The color-corrected output image can be saved to a file by selecting the **Save Output Image** menu item under the **Save Image** menu, as shown in Figure 66. This image file can then be used to check the resulting colors with IMATEST or other imaging tools.
+
+![](_static/_images/calibration_tool_guide/image68.png)
+
+Figure 7.10‑1 Save Image
+
+# <span id="AWB_tool"/> Auto White Balance Tool
+
+The Auto White Balance (AWB) tool is used to calculate parameters for the automatic white balance (AWB) software control loop during sensor tuning.
+
+## Capturing Raw Images for Auto White Balance
+
+Step 1) Place a full image of a gray card within the field of view (FOV).
+
+Step 2) Adjust the exposure settings.
+
+Step 3) Pixel values should be in the range of 80 to 150 (8-bit).
+
+Step 4) Capture RAW format images of the gray card under different light sources (H/A/CWF/TL84/D50/D65/D75).
+
+## Using the Auto White Balance Tool
+
+The Auto White Balance (AWB) tool provides parameters for the AWB and automatic color correction (ACC) control loops in the host software. The control loop is based on the [Gaussian Mixture Model](https://brilliant.org/wiki/gaussian-mixture-model/) method, which derives measurements using the X5 ISP hardware based on gray-world methods with white point discrimination. Illumination classification based on white point estimation is performed in the chromaticity (principal component) domain. This method requires several sensor-specific parameters, so each sensor type intended for use must be individually calibrated. The required input data for the sensor includes its spectral sensitivity curves and the calibration outputs from the color correction tool for each illumination considered in AWB/ACC. After calculating the parameters, additional parameters can be defined (tau1, tau2 region expansion for gray-world white balance compensation). The figure below shows the AWB tool GUI. When the AWB tool UI starts, the AWB V1 calibration process will operate under A, F2(CWF), and D65. If the user wants to use AWB V2+ calibration, AWB V1 calibration can be ignored. If the user wants to use more color temperatures in AWB V1 calibration, additional color temperatures can be added by clicking the **Illumination** option.
+
+![](_static/_images/calibration_tool_guide/image69.png)
+
+Figure 8.2‑1 AWB Tool GUI
+
+## (AWB V1) Selecting Light Sources for Proper AWB Operation
+
+The Auto White Balance (AWB) tool provides several options for setting automatic white balance. A brief recommendation on how to select light sources is provided below. An overview of light sources can be found in Hunter Lab's "Equivalent White Light Sources and CIE Illuminations," Application Note, 2007 (<http://www.hunterlab.com/appnotes/an05_05.pdf>).
+
+To achieve good separation between light sources, the Gaussian curves should not significantly overlap. This implies that light sources with distinctly different color temperatures are good candidates; therefore, incandescent lighting (Illumination A) and daylight (D65) are preferred.
+
+When adding other indoor light sources, consider the typical types of lighting in the geographic region where the AWB will be used. In Europe, common light sources are CIE F12 (also known as TL83, Ultralume 30) and sometimes F11 (TL84, Ultralume 40, SP41). CIE F2 is not available in Europe. In the United States and Asia, CIE F2 (Cool White Fluorescent, CWF) is primarily used. CIE F12 and CIE F11 are rarely used.
+
+CIE F2 (CWF) has a similar color temperature to CIE F11 but a different spectral distribution. When selecting CIE F2 as a light source and capturing images under CIE F11 illumination, white balance may still function properly (depending on the sensor's spectral sensitivity). The only difference will be a slight degradation in color reproduction, which most users will not notice.
+
+A basic setup containing three light sources should perform well for indoor laboratory testing. However, because one outdoor and two indoor light sources are selected, statistically, the AWB will favor indoor sources over outdoor ones. Indoor sources have a greater influence than outdoor sources, especially when the measured white point is outside the lock-in range (parameters tau1, tau2). When used outdoors, this may result in suboptimal (too blue) color reproduction. If this effect is detected, we recommend including an additional D75 illumination in the AWB profile list as a fourth light source. This increases the statistical weight of the outdoor source. If the measured white point is outside the lock-in range, the influence of the outdoor source also increases.
+
+Therefore, for the United States and Asia, we recommend using A, CIE F2, and D65 (optionally extendable to D75), while for Europe, A, CIE F11, and D65 (optionally extendable to D75) are recommended.
+
+## (AWB V1) Open Sensor Spectral Sensitivities
+
+Opening sensor spectral sensitivities loads the sensor sensitivity curves required for parameter calculation.
+
+Figure 8.4‑1 shows the **Open Sensor Spectral Sensitivities** option under the **File** menu. If you do not have **Open Sensor Spectral Sensitivities** and only want to use AWB V2+ calibration (AWB V2), you can ignore loading **Sensor Spectral Sensitivities** and proceed with the following steps.
+
+![](_static/_images/calibration_tool_guide/image70.png)
+
+Figure 8.4‑1 AWB Tool File Menu GUI
+
+Click **AWB V1 Calibration** to run AWB version 1. Click **AWB V2+ Calibration** to run AWB version 2.
+
+If using AWB version 1, load the curves by opening **Open Sensor Spectral Sensitivities**, then click **AWB V1 Calibration**. AWB V2+ calibration should be used before saving calibration data.
+
+If using AWB version 2, click **AWB V2+ Calibration**, then save the data.
+
+The spectral response curves represent the spectral sensitivities of the required image sensor module for the three primary colors: red, green, and blue. These curves can be loaded from a comma-separated ASCII text file. The text file must have the following format:
+
+- First column: Contains the wavelength of light in nanometers.
+- Second to fourth columns: Contain the sensitivity values for red, green, and blue.
+
+After loading the appropriate text file, a chart is displayed. Figure 8.4‑2 shows an example chart.
+
+![](_static/_images/calibration_tool_guide/image71.png)
+
+Figure 8.4‑2 Spectral Response Curve of an Image Sensor
+
+The curve sample points should cover at least from 380 nm to 730 nm in 10 nm steps. Finer granularity or wider limits will be automatically cropped and converted to the required sampling range. Sensitivity values do not require units, as the tool only needs relative values. Internally, sensitivity values are mapped to the range `[0..1]`. Note that the relationship between color channel sensitivities must be preserved.
+
+An example content of this text file is shown here:
+
+```
+380,0.26226,0.1608,0.31022
+390,13.245,10.035,28.801
+400,18.964,19.316,68.754
+410,24.304,29.598,124.55
+420,23.767,30.415,149.12
+430,22.543,33.149,161.17
+440,22.603,44.127,184.07
+450,23.218,55.27,209.67
+460,24.063,64.02,215.33
+470,27.154,87.469,211.07
+480,30.461,127.21,201.2
+490,34.762,174.79,177.68
+500,41.068,220.16,149.58
+510,49.424,248.27,115.77
+520,60.926,272.83,92.564
+530,66.451,285.46,82.773
+540,64.961,274.89,75.672
+550,61.985,249.26,66.388
+560,61.445,221.64,58.419
+570,94.811,191.24,54.405
+580,205.04,175.05,59.287
+590,278.5,147.42,58.32
+600,287.82,111.12,50.848
+610,276.31,83.046,44.126
+620,234.76,64.909,37.86
+630,191.7,52.999,32.985
+640,145.74,40.745,26.912
+650,85.741,25.098,17.363
+660,41.35,13.449,9.4641
+670,17.856,6.8833,4.697
+680,8.1439,3.7525,2.4365
+690,5.8114,3.0677,1.9267
+700,3.8089,2.1817,1.3354
+710,2.1029,1.2448,0.74725
+720,1.795,1.0481,0.62607
+730,1.7775,1.038,0.62145
+```
+
+The text file can be obtained from the appropriate curves provided by the sensor manufacturer. If these curves are not part of the sensor datasheet, they must be ordered separately from the manufacturer. Most sensor modules include an infrared filter in addition to the lens system. If so, the sensitivity curve must reflect the sensor sensitivity including both the lens and the infrared filter.
+
+## (AWB V1) Define Illumination Files
+
+Illumination spectral distribution files need to be defined by pressing the **Illumination** option on the illumination profile panel shown in Figure 8.5‑1.
+
+![](_static/_images/calibration_tool_guide/image72.png)
+
+Figure 8.5‑1 AWB Tool Illumination Profiles Panel
+
+After pressing the option, a light source can be defined. After reading the spectral distribution text file, the tool needs to know whether the current illumination is an **Outdoor** or **Indoor** profile. Select the indoor or outdoor radio option accordingly. Then, the spectral distribution will be displayed in the appropriate window.
+
+### Illumination Conditions
+
+The AWB control loop uses multiple sets of color correction matrix parameters under different illumination conditions. The spectral distributions of these illuminations must be provided to the AWB tool for parameter calculation. The AWB tool supports an unlimited number of different illuminations. These illuminations should be selected such that their spectral distributions and/or color temperatures differ significantly. Combined with the selected sensor's spectral response curve, the AWB tool will compute and display the resulting representation in the PCA domain in the main window of the tool.
+
+The displayed probability distributions must be distinct from each other. If they are not, other illuminations must be used until the probability distributions in the PCA domain are different. If the sensor's spectral response does not allow this, the number of illuminations must be reduced. This is an iterative process. Based on the description, the recommended number of illuminations is three to six, depending on the sensor's spectral response.
+
+### Measured Illumination or CIE Illumination
+
+The illuminations used are those employed during color calibration to derive the color correction matrix coefficients. If color calibration is performed in a laboratory environment using real light sources, the spectral distributions of these sources must be provided here. The spectral distribution of a light source can be measured using a spectrophotometer. CIE spectral distributions are good estimates for outdoor lighting.
+
+Another method for color calibration is to use synthetic ColorChecker images. These images can be generated using the ColorChecker synthesizer tool. In this case, the spectral distribution of the light source is given by the CIE-provided spectral distributions for certain standard illuminants. These spectral distributions are included with the AWB tool in the CIE illumination folder.
+
+Note: For high-quality calibration results, we recommend using real daylight (outdoor) and measuring the spectral distribution simultaneously while capturing images.
+
+### Illumination File Format
+
+The illumination files that must be loaded into the AWB tool are ASCII text files, each containing the spectral distribution of one illumination. The first column contains the wavelength of light in nanometers, and the second column contains the relative radiant energy of the light source as an arbitrarily scaled number without units. Columns are separated by commas. The radiant energy of the light source must be specified at least from 380 to 730 nm in 10 nm steps. An example is shown here:
+
+```
+380,0.56
+390,134000
+400,491000
+410,538000
+420,287000
+430,1076000
+440,1523000
+450,644000
+460,784000
+470,873000
+480,930000
+490,960000
+500,976000
+510,1005000
+520,1047000
+530,1079000
+540,1516000
+550,1832000
+560,1265000
+570,1420000
+580,1702000
+590,1456000
+600,1460000
+610,1441000
+620,1449000
+630,1466000
+640,1447000
+650,1496000
+660,1503000
+670,1083000
+680,829000
+690,700000
+700,575000
+710,479000
+720,382000
+730,313000
+```
+
+
+
+## (AWB V1) AWB V1 Calibration
+
+![](_static/_images/calibration_tool_guide/image73.jpeg)
+
+After loading the sensor's spectral sensitivity curves and illumination data files, you can click the **AWB V1 Calibration** option to initiate the calculation process. If spectral sensitivity curves or illumination data files are not loaded, the tool will use default curves instead.
+
+The simulation progress can be tracked in the application command window. Depending on the processing power of the PC, the calculation process may take some time to complete.
+
+Troubleshooting tip: If the message "Out of memory" appears in the AWB tool's command window, first try closing all other applications and restarting the AWB tool. If this does not help, increase your virtual page file size and restart, install more main memory into your PC, or use a 64-bit Microsoft Windows operating system.
+
+After the calculation is complete, the resulting sensor responses in the PCA domain are displayed in the main window of the GUI. Now, two additional parameters can be defined for region classification. These parameters are called tau1 and tau2. Adjustment of the tau1 and tau2 parameters can be performed as described in the **Adjusting tau1 and tau2 Values** section, and the results can be stored to a file.
+
+### (Optional) Inherit CCM Information
+
+If you want to directly inherit CCM (Color Correction Matrix) information from the color calibration module, just as LSC information is inherited directly from the LSC module, as described in the [(Optional) Inherit LSC Information](./calibration_tool_guide.html#span-id-inherit-lsc-optional-inherit-lsc-information) section, you can select the **Inherit ccm Info** checkbox as shown in Figure 71.
+
+**Note**: The CCT (Correlated Color Temperature) type used to inherit CCM information must be the same as the type used to inherit LSC information.
+
+![](_static/_images/calibration_tool_guide/image74.png)
+
+Figure 8.6‑1 Inherit CCM Information Check Box
+
+After selecting the **Inherit ccm Info** checkbox, click the **AWB V1 Calibration** option. The tool will directly use the CCM parameter data from the CCM module without prompting the user to input the ccm_para.txt file.
+
+## Saving Calibration Data
+
+All determined calibration data can be saved. Using the **Save Calibration Data** option in the File menu, an ASCII file and a .mat data file are created. The ASCII file can be used to transfer the calculated parameters to the host software running the AWB control loop. The .mat file is required if the calculated parameters need to be reloaded back into the AWB tool.
+
+Before saving calibration data, the embedded **Gain Region Modifier Tool (AWB V2+)** should be used.
+
+## Opening Existing Calibration Data
+
+The stored results of the calibration process can be reloaded back into the AWB tool by selecting the **Open Existing Calibration Data** menu item in the File menu. This is useful if the tau1 and tau2 parameters need to be adjusted later. In such cases, the calculated results for a specific sensor can be reloaded without repeating the entire calculation process.
+
+After selecting the menu item, a **file select** dialog appears, from which a result file can be selected.
+
+## (AWB V2) AWB V2+ Calibration
+
+The Gain Region Modifier Tool is used to define gain limits for the AWB control loop and is invoked by clicking the **AWB V2+ Calibration** option at the bottom of the AWB tool GUI.
+
+![](_static/_images/calibration_tool_guide/image75.png)
+
+Defining gain limits for the AWB control loop is essential for its functionality, while the other parameters obtained by the AWB tool are primarily used for Automatic Color Correction (ACC).
+
+To achieve properly adjusted white balance, the control loop attempts to orthogonally project the white point onto the white point trajectory curve. This curve is defined by the correct white points under selected natural illuminations, such as D65. These white points are created by reading images captured under specific illumination of a grayscale chart. Note that these images originate from raw sensor images that have been further processed by the LSC tool for black level and lens shading correction. The LSC tool allows the corrected images to be written to image files. These images remain in the native sensor color space. These images are read via the GUI window shown in Figure 8.9‑1, which appears after clicking the **Gain Region Modifier** option.
+
+![](_static/_images/calibration_tool_guide/image76.png)**.**
+
+Figure 8.9‑1 Illumination Selection Window
+
+The **Add new illumination white-points** option opens a file selection dialog that allows the user to select one or more image files. The selected image files must be in RGB format. These images are used internally to calculate the average R, G, and B values separately. Each image produces an RGB triplet that defines a point in the gain diagram.
+
+Before calculating the white point trajectory curve, the user must select the illumination points to be used.
+
+![](_static/_images/calibration_tool_guide/image77.png)
+
+Figure 8.9‑2 Illumination Selection Window with Selected Illuminations
+
+As shown in the figure above, all illumination white points or a subset can be selected. Good curve fitting can be achieved when only blackbody and daylight illuminations such as A.png, D50.png, D65.png, etc., are used for fitting. For good fitting, color temperatures from 3000K to 12000K should be used. Artificial light sources such as CWF or TL84 generally do not fit well and can produce very strange curves. However, the white points of artificial light sources are later used for manual optimization of the gain polygon.
+
+![](_static/_images/calibration_tool_guide/image78.png)
+
+To avoid LSC effects, "**Crop Roi**" is used to select the ROI of \*.png.
+
+After selecting the desired white points, the tool allows you to define the starting point of the gain polygon, as shown in Figure 8.9‑3.
+
+![](_static/_images/calibration_tool_guide/image79.png)
+
+Figure 8.9‑3 Initial Polygon Calculation Selection
+
+![](_static/_images/calibration_tool_guide/image80.png)
+
+Figure 8.9‑4 Gain Diagram and Polygon Modifier
+
+In the figure above, a polygon defines the projection target for white point adjustment, also known as clipping. This is the inner boundary (black) surrounding the white point trajectory curve (green).
+
+Another polygon (dashed orange) defines the gain region beyond which the AWB control loop will stop adjusting the white balance gains, as the measurement indicates a monochromatic target in front of the image sensor. In this case, adjusting the white balance gains for the target is meaningless, as it would produce a gray target instead of a colored one.
+
+If the default values shown in the initial polygon calculation selection dialog are used, it will create a gain diagram with a polygon shape as shown above. The shape of the diagram also depends on the selected illuminations. Some iteration may be needed to obtain a meaningful diagram. The white point trajectory curve (green) should have a shape similar to the one displayed. It is derived from a quadratic polynomial.
+
+### Modifying Polygon Shape
+
+As mentioned earlier, the polygon shape should be adjusted according to the requirements of the AWB control loop. This should be done for both polygons: the inner polygon (black) defines the projection boundary, and the outer polygon (dashed orange) defines the abort region.
+
+Polygon modification is done by clicking the icons at the top of the gain diagram in sequence:
+
+- Allow modification of the abortion polygon
+- Allow modification of the projection (clipping) polygon
+- Re-invoke the dialog shown below to allow resetting the polygon
+- Confirm the manually modified polygon settings
+
+After activating the polygon modifier for the abortion polygon, a dashed orange line with nodes is displayed, as shown in Figure 8.9‑5.
+
+![](_static/_images/calibration_tool_guide/image81.png)
+
+Figure 8.9‑5 Polygon Modifier for Abortion Polygon Activated
+
+These nodes can be moved by placing the mouse cursor near a node and clicking at the desired new position. The current node is marked by a dashed gray line from the mouse cursor to the node. If a node is not moved, the selected new position is invalid. This may occur if moving the node to a new position changes the node order.
+
+Activating the polygon modifier for the clipping polygon displays a black line with nodes. Modification is performed the same way as for the abortion polygon.
+
+Only one polygon can be modified at a time. Activating one polygon disables modification of the other.
+
+### Adjusting Additional Software Parameters
+
+![](_static/_images/calibration_tool_guide/image82.jpeg)
+
+Several parameters important for the software control loop functionality are listed at the bottom of the gain diagram. Descriptions of these parameters are shown in Table 8.9‑1 below.
+
+| Parameter           | Description                                                  |
+| ------------------- | ------------------------------------------------------------ |
+| f_RgProjIndoor_Min  | Defines the minimum red divided by green gain for indoor light sources for projection polygon. |
+| f_RgProjOutdoor_Min | Defines the minimum red divided by green gain for outdoor conditions for projection polygon (dotted blue line). This parameter is responsible for limiting the gain correction in outdoor scenes when the color temperature of the illumination is very low. |
+| f_RgProjMax         | Defines the upper boundary for the projection polygon. This is the limit for white balance correction of high color temperatures. |
+| f_RgProjMaxSky      | Defines the upper boundary for the abortion polygon. Used for adjusting the reproduction of blue sky scenes. If the AWB measurement value is above this value, then the AWB does not adjust the gains anymore, so that the settings from previous frames will be used. |
+
+Table 8.9‑1 Gain Diagram Parameter Description
+
+The solid orange line in Figure 8.9‑4 is an approximation of the green line, used in the AWB control software to calculate projection distance and direction. This line is displayed in the gain modifier as a reference direction for polygon adjustment.
+
+### Example Settings for Gain Modifier
+
+Figure 8.9‑6 is an example showing what a modified polygon shape might look like. This example is based on an Omnivision 5M sensor. As shown in the figure, light sources that need to be compensated in the AWB control loop must be located inside the dashed orange polygon.
+
+![](_static/_images/calibration_tool_guide/image83.jpeg)
+
+Figure 8.9‑6 Gain Polygon Modifier Example Setting
+
+### (Optional) White Point Evaluation
+
+The white point evaluation feature is an optional function that can be used to adjust the polygon ROI area to ensure its quality.
+
+![](_static/_images/calibration_tool_guide/image84.jpeg)
+
+Figure 8.9‑7 White Points Evaluate Check Box
+
+Steps to perform white point evaluation are as follows:
+
+Step 1) Select the **White Points Evaluate** checkbox shown in Figure 8.9‑7.
+
+Step 2) Select an image that has not had WB (White Balance) and CCM (Color Correction Matrix) applied.
+
+You can obtain such an image by clicking the **save image to file** option described in Section 6.18.
+
+Step 3) Click the **AWB V2+ Calibration** option to continue the AWB version 2 process.
+
+The tool automatically calculates the white point of the input image. Figure 8.9‑8 provides an example of the evaluation results.
+
+![](_static/_images/calibration_tool_guide/image85.png)
+
+Figure 8.9‑8 White Points Evaluation Example
+
+## Adjusting tau1 and tau2 Values
+
+### Initial Setup
+
+The lower-left part of the GUI shown in Figure 8.10‑1 displays the spectral distribution functions of the selected illuminations.
+
+![](_static/_images/calibration_tool_guide/image86.png)
+
+Figure 8.10‑1 Spectral Curves of Selected Illuminations
+
+The display of distribution functions is divided into indoor and outdoor illuminations. After starting parameter calculation with the **Start Calibration** option, two additional parameters can be defined for region classification. These parameters are called tau1 and tau2 and must be manually modified by inserting appropriate values in the dialog panel shown in Figure 8.10‑2.
+
+![](_static/_images/calibration_tool_guide/image87.jpeg)
+
+Figure 8.10‑2 Definition of tau1 and tau2 in Dialog
+
+The value of tau1 must always be less than that of tau2. These values are meaningful only for indoor illuminations.
+
+**The parameters have the following meanings:**
+
+tau1: This parameter, together with tau2, defines a transition region where the interpolation of the color correction matrix considers nearby illuminations more heavily rather than using all available illuminations with equal weight. Outside the tau1 region, all illumination matrices are equally used for interpolating the current matrix. The tau1 region surrounds the tau2 region like a ring, as shown in Figure 8.10‑3.
+
+tau2: This parameter defines the size of the ellipsoidal region around the center of the illumination distribution in the PCA domain, within which the AWB control loop will directly use the corresponding color correction matrix instead of using an interpolated matrix from all illumination matrices.
+
+![](_static/_images/calibration_tool_guide/image88.png)
+
+Figure 8.10‑3 PCA Domain Example With tau Set to Different Values
+
+The thresholds for tau1 and tau2 should be determined such that non-overlapping color profile regions are defined for each illumination. Modifying the thresholds in the GUI immediately displays the result by drawing ellipsoids around the centers of the illumination distributions.
+
+The range of values for tau1 and tau2 is from 0 to 1, with tau1 always less than tau2. Entering values outside this range or condition in the GUI will lead to poor results.
+
+If the regions become too small, it is recommended to set tau1 and tau2 to 1 to disable region classification for specific illuminations; otherwise, abrupt color changes may occur.
+
+The tau values used in the figure above are shown in the figure below to demonstrate how these values can be defined for two different illuminations.
+
+![](_static/_images/calibration_tool_guide/image89.png) ![](_static/_images/calibration_tool_guide/image90.png)
+
+Figure 8.10‑4 Example of tau Values for Two Illuminations
+
+Region classification using tau values is an additional feature of the AWB control loop. If used under a single defined light source, such as in a laboratory environment, where the color correction matrix corresponding to that source is used directly without interpolation, this feature can improve color reproduction. This is useful for measurements when comparing a specific sensor to others. In real-world environments, a single light source is rarely present, or the light source differs from those used in the lab. In such cases, setting all tau values to 1 so that interpolated color correction matrices are always used may yield better color reproduction results.
+
+**Recommended guidelines for tau1 and tau2 values are:**
+
+Define tau1 such that the transition region between matrix selection and interpolation is larger than the inner region but does not overlap with regions of different illuminations.
+
+Use a tau2 value close to tau1 to maintain a small region where only one matrix is used.
+
+### Modifying tau Values in a Saved Calibration File
+
+To change the thresholds of already calibrated data, open the previously saved calibration file (see Opening Existing Calibration Data) and re-modify the thresholds. Before you can do this, you must load the illumination database used during the calculation (see (AWB V1) Define Illumination Files). If you are unsure which illumination database was used, open the calibration data file in a text editor and check the first few lines. The used illumination files are listed there.
+
+Note that changing tau values does not affect other AWB parameters. Using tau is merely an additional feature.
+
+# <span id="NC_tool"/> Noise Calibration Tool
+
+The purpose of the Noise Calibration (NC) tool is to characterize the temporal noise behavior of a specific sensor module. The evaluation result is a Noise Level Function (NLF), which describes the temporal noise standard deviation of pixel intensity. A text file can be exported from the tool and used to program the NLF registers in the new DPF module of the X5 ISP.
+
+## Capturing Raw Images for Noise Calibration
+
+Step 1) Place a gray card in the field of view (FOV). The gray card should be approximately 1.5 m x 1 m in size. The FOV should cover more than 80% of the gray card area.
+
+The mentioned gray card size is not mandatory. If the gray card is too small, the noise calibration tool can be used to select a region of interest (ROI) on the gray card.
+
+Step 2) Place the light source (D50/D65) to the left or right of the chart. The light source surface should be parallel to the chart.
+
+Step 3) Keep auto-exposure enabled. Adjust the brightness of the light source to achieve a 1x exposure gain.
+
+Pixel values should be in the range from BLC value to 128 (8-bit).
+
+Step 4) Capture 20 to 50 frames of raw format images using the gray card.
+
+Step 5) Repeat steps 3 and 4 to obtain any two of the following exposure gain values: 2x, 4x, 8x, 16x, 32x, 64x, 128x, 256x.
+
+The calibration tool supports only two raw data input gain values. The gain values for highlight and lowlight should be sufficiently distinct.
+
+During capture, illumination should transition smoothly from bright to dark.
+
+![](_static/_images/calibration_tool_guide/image91.png)
+
+Figure 9.1‑1 Noise Calibration Test Pattern
+
+**Note**: The above method for capturing raw images is recommended. If you do not have lighting equipment and a gray card, the method described in the X5 Memo for ISP calibration raw image capture is also feasible.
+
+## Using the Noise Calibration Tool
+
+The Noise Calibration (NC) tool V1.00 is shown in Figure 9.2‑1.
+
+![](_static/_images/calibration_tool_guide/image92.png)
+
+Figure 9.2‑1 Noise Calibration Tool V1.00 GUI
+
+If you want to inherit width, height, bit depth, and black level offset from the BLC module, you can select **inherit blc info**. However, if the BLC module was not launched prior to the NC module, the inheritance process will use default values.
+
+To use the tool, follow these steps:
+
+Step 1) Load image sequences.
+
+1) Two sets of images can be loaded: one brighter set for capturing highlight regions, and one darker set for lowlight regions;
+2) The captured images must provide a sequence of images (approximately 20–50), taken using a special noise test chart, with no camera movement or other environmental changes during capture.
+
+Step 2) Select Region of Interest (ROI)
+
+> If the test chart does not fully occupy the image, the chart area needs to be selected.
+
+Step 3) Click the **1. Evaluate Measures** option.
+
+> The image sequence is then processed. This may take some time, depending on the image size.
+
+![](_static/_images/calibration_tool_guide/image93.png)
+
+Figure 9.2‑2 Measures Being Evaluated
+
+Step 4) Select histogram range and split point.
+
+> In **Capture Series**, select the lowest and/or highest pixel values to consider, and define the split point between high and low series.
+
+![](_static/_images/calibration_tool_guide/image94.png)
+
+Figure 9.2‑3 Histogram and Split Point Selection
+
+Step 5) Click the **2. Fit to model** option.
+
+1) The result chart will be displayed in the main window.
+
+![](_static/_images/calibration_tool_guide/image95.png)
+
+Figure 9.2‑4 Noise Level Function of an Image Sensor
+
+2) Repeat Step 4 to fine-tune the fitting parameters.
+
+Step 6) Save calibration data.
+
+1) Calibration results will be stored into a text file.
+
+2) Parameters for hardware programming will be printed on the last line of the text file.
+
+**Optional:**
+
+a. Load the Gamma function used at the end of the X5 ISP pipeline to adapt the noise level function to the Gamma curve. Perform the fitting again under the [**2. Fit to Model** option]. The degree of Gamma function's influence on the noise level function can be selected via a slider.
+
+b. If the image’s black level is not zero, define the image's black level (**Black level offsets**).
+
+c. Define a lower bound for the standard deviation in the NLF curve fitting.
+
+# <span id="CAC_Tool"/> Chromatic Aberration Correction Tool
+
+## Capturing Raw Images for Chromatic Aberration Correction
+
+Step 1) Select one test pattern from the three sets of test patterns shown in Figures 89 to 91.
+
+![](_static/_images/calibration_tool_guide/image96.png)
+
+Figure 10.1‑1 Test Pattern 1
+
+![](_static/_images/calibration_tool_guide/image97.png)
+
+Figure 10.1‑2 Test Pattern 2
+
+![](_static/_images/calibration_tool_guide/image98.png)
+
+Figure 10.1‑3 Test Pattern 3
+
+Step 2) Place the test pattern at the center of the field of view (FOV).
+
+Step 3) Set up a light source (D50/D65).
+
+Step 4) Capture a RAW format image.
+
+## Using the Chromatic Aberration Correction Tool
+
+The Chromatic Aberration Correction (CAC) tool is used to derive the required parameters for the CAC functionality inside the X5 ISP. Chromatic aberration correction can be applied separately to the red and blue color planes using a third-order polynomial correction function. Therefore, two sets of parameters need to be calculated: one for the red color plane and another for the blue color plane. Each set consists of three values—A, B, and C—which are coefficients of the polynomial, plus an optional image center offset.
+
+The **CAC Parameter Estimation Tool** GUI is shown in Figure 10.2‑1.
+
+![](_static/_images/calibration_tool_guide/image99.png)
+
+Figure 10.2‑1 CAC Parameter Estimation Tool GUI
+
+The **Block Selection** in the CAC tool consists of seven options representing X5 ISP hardware functions:
+
+- Image Input  
+- LSC  
+- CA Estimate  
+- CAC  
+- Demosaic and Filter  
+- Color Correction  
+- Gamma  
+
+The **Block Selection** options are used for preprocessing the test image and viewing correction results after applying the correction function. Options and menu items are described in the following sections.
+
+At the bottom of the GUI, a "**Process Information**" panel is displayed regardless of the selected block. This panel becomes active during image processing to display information about the current computation status. The **Process** option is used to initiate image processing.
+
+![](_static/_images/calibration_tool_guide/image100.png)
+
+## Menu Bar
+
+![](_static/_images/calibration_tool_guide/image101.jpeg)
+
+The menu bar is located at the top of the GUI, similar to typical Windows applications. The available menu items include:
+
+[Load Image](./calibration_tool_guide.html#span-id-load-image-load-image)  
+[Load Settings](./calibration_tool_guide.html#span-id-load-settings-load-settings)  
+[Save Settings](./calibration_tool_guide.html#span-id-save-settings-save-settings)  
+Info  
+
+### <span id="Load_Image"/> Load Image
+
+The "**Load Image**" menu item is used to load the test image into the tool. The image must contain raw Bayer data and may have either .pgm or .raw file format. Depending on the file format, different specification options are provided by the tool. If the .raw format is selected, the user must specify the image dimensions in the "**Image Dimensions**" dialog box shown below.
+
+![](_static/_images/calibration_tool_guide/image102.jpeg)
+
+Figure 10.3‑1 Image Dimensions Dialog
+
+For both .pgm and .raw file formats, the "**Bit Width**" dialog shown below will appear.
+
+![](_static/_images/calibration_tool_guide/image103.jpeg)
+
+Figure 10.3‑2 Bit Width Dialog
+
+This dialog is used to specify the bit width (bits per pixel) of the input image and the desired **Process Bit Width**. The processing bit width affects the black level compensation values required in the [Color Correction section](./calibration_tool_guide.html#span-id-color-correction-color-correction-section).
+
+**Note**: The image must be properly focused so that aberration regions are as sharp as possible.
+
+### <span id="Load_Settings"/> Load Settings
+
+Multiple processing parameters can be selected across various sections. If previously saved using the "**Save Settings**" menu item, all parameters can be loaded back into the tool at once via the "**Load Settings**" menu item.
+
+### <span id="Save_Settings"/> Save Settings
+
+All processing parameters, including CAC parameters, can be stored into a MATLAB file (.mat) for later use or archiving.
+
+## Block Selection
+
+### Image Input Section
+
+![](_static/_images/calibration_tool_guide/image104.png)
+
+If the **Image Input** section is selected, the GUI displays the loaded raw image. If no image has been loaded, the raw image preview window appears white, as shown in Figure 10.2‑1.
+
+After loading an image, its filename, width, and height are displayed above the image. Additionally, the bit width used for internal processing is also shown.
+
+### LSC Section
+
+The Lens Shading Correction (LSC) section is used to compensate for lens shading in the test image. This is necessary because lens shading may affect the accuracy of CAC parameter estimation. LSC parameters for the test image can be derived using the corresponding CC (Color Correction) and LSC Tuning tools. Then, this LSC parameter set can be loaded into the CAC tool by clicking the "**Load parameters**" option and selecting the appropriate text file containing the parameter set for the test image. The parameter set is displayed in the GUI as a 2D graph where colors represent multiplicative factors for each pixel. To activate lens shading correction, check the **enable** checkbox, as shown below.
+
+![](_static/_images/calibration_tool_guide/image105.png)
+
+Figure 10.4‑1 LSC Section Display
+
+Note that three implementations of LSC parameter sets are supported:
+
+1. Single-plane compensation (only vignetting removal)  
+2. Compensation for three RGB planes (X5 ISP version ≤ 12MP)  
+3. Compensation for four Bayer planes (camerIC-3D/64MP).  
+
+This information is encoded within the LSC parameter text file.
+
+### Chromatic Aberration Estimation Section
+
+![](_static/_images/calibration_tool_guide/image106.png)
+
+Figure 10.4‑2 CA Estimate Display
+
+The **CA Estimate** (Chromatic Aberration Estimation) section is the core part of the CAC tool. It performs the calculation of CAC parameters based on the loaded test image. The underlying assumption is that the test image contains only black and white pixels, so after CA correction, the color channels should align perfectly. Proper white balance of the test image is crucial for the tool’s operation. Automatic white balance can be performed as described in the [Automatic White Balance Tool](./calibration_tool_guide.html#span-id-awb-tool-auto-white-balance-tool) section. This section provides settings that influence the estimation process, described in the following subsections.
+
+Parameter estimation is performed using a nonlinear iterative method. Due to the nature of this method, the resulting parameters must be checked for reasonableness after computation.
+
+#### Checkboxes
+
+![](_static/_images/calibration_tool_guide/image107.png)
+
+The **Chromatic Aberration Estimation** checkboxes include:
+
+- CA_Estimate (Chromatic Aberration Estimation)  
+- Enable Offset Search  
+- Enable Number of Pixel Weight  
+- Use for CAC  
+
+> **CA_Estimate** – Enables or disables the chromatic aberration estimation process.
+
+**Enable Offset Search** – Indicates whether chromatic aberration should be considered centered (zero offset) or not. If checked, the tool attempts to calculate only the offset. Note: This feature is disabled in the current version of the CAC tool. A zero center point applies to most lens systems.
+
+**Enable Number of Pixel Weight** – Enables weighting to ensure that color errors at the same radius carry equal weight, allowing aberration correction to be computed based on the number of pixels per radius.
+
+![image-20240905222107795](./_static/_images/calibration_tool_guide/image-20240905222107795_EN.png)
+
+**Use for CAC** – If checked, the calculated parameters will be transferred to the CAC section to correct the output image.
+
+When "**CA_Estimate**" is enabled and "**Use for CAC**" is checked, chromatic aberration estimation runs once to completion.
+
+#### Initial Parameters
+
+The initial parameters area in the chromatic aberration estimation section is shown below.
+
+![](_static/_images/calibration_tool_guide/image109.jpeg)
+
+Figure 10.4‑3 Initial Parameters Area
+
+Initial parameters serve as starting points for estimating the chromatic aberration correction function. If known parameter values exist for the loaded test image, they should be entered here; otherwise, default values should be used.
+
+**Note:** Do not use zero values for initial coefficient parameters, as this will cause the estimation process to fail.
+
+|                                  |                                                              |
+| -------------------------------- | ------------------------------------------------------------ |
+| **ratio k_xy**                   | This ratio is needed when pixels in the test image are not square. It should be specified here using the formula: \\(\text{kxy} = \frac{\text{h\_size}}{\text{v\_size} \times \text{aspect\_ratio}}\\) if the pixel resolution does not match the image's geometric dimensions. Use the default value of 1 if the sensor has square pixels. |
+| **red parameters**               | This field should contain estimated polynomial coefficients A, B, and C for the red color component. |
+| **blue parameters**              | This field should contain estimated polynomial coefficients A, B, and C for the blue color component. |
+| **center horizontal offset**     | This field should contain the known horizontal offset of the chromatic aberration function from the image center. The offset must be specified in pixels. |
+| **center vertical offset**       | This field should contain the known vertical offset of the chromatic aberration function from the image center. The offset must be specified in image rows. |
+
+Table 10.4‑1 Parameter Description
+
+#### Iteration Settings
+
+The tool uses an iterative method to compute CAC (Chromatic Aberration Correction) parameters. The number of iterations can be limited to a maximum by entering appropriate values in the text fields.
+
+|  |  |
+|:---|----|
+| **Number of pre-iterations** | First optimization step: Parameter search without offset search, but using initial offset values. |
+| **Number of offset iterations** | Second optimization step: No modification of parameters from step one; only offset search is performed. This step is executed only if offset search is enabled. |
+| **Number of final iterations** | Third optimization step: Final parameter optimization using the offset value from step two. |
+
+Table 10.4‑2 Iteration Settings Description
+
+#### Operation Options
+
+![](_static/_images/calibration_tool_guide/image111.png)
+
+![image-20240905222206600](./_static/_images/calibration_tool_guide/image-20240905222206600_EN.png)
+
+#### Final Results: Display
+
+![](_static/_images/calibration_tool_guide/image113.png)
+
+The results of parameter estimation are displayed in the "**Final Results:**" section. The calculated polynomial coefficients and computed offsets are shown here. Additionally, several parameters required for proper configuration of the X5 ISP hardware are displayed:
+
+- x_norm_shift (x_ns)  
+- x_norm_factor (x_nf)  
+- y_norm_shift (y_ns)  
+- y_norm_factor (y_nf)  
+
+The CAC hardware is designed such that the maximum distance from the image center is always normalized to an 8-bit value, regardless of the current image resolution. This normalization is achieved using the ISP_CAC X NORM and ISP_CAC Y NORM registers. This design avoids high gate count in the CAC hardware block.
+
+The values of x_ns, y_ns, x_nf, and y_nf are computed here and must be programmed into the corresponding X5 ISP registers.
+
+If the results are still insufficient, the calculated parameters can be copied back to the initial parameter fields by clicking the "**Copy**" option for another iteration run.
+
+### CAC Section
+
+The Chromatic Aberration Correction (CAC) section in the tool applies chromatic aberration correction to the output image.
+
+![](_static/_images/calibration_tool_guide/image114.png)
+
+Figure 10.4‑4 CAC Section GUI
+
+The Chromatic Aberration Estimation (CA Estimate) section computes the CAC parameters, which are then applied to the image. The "**CAC_enable**" checkbox at the top of the window allows the user to disable this feature.
+
+In the middle of the display area, a graph plots the correction functions for the selected red and blue pixel parameters. The graph shows only the horizontal component of the correction function and is normalized so that the radius value at the image edge equals 1. Radius 0 represents the image center.
+
+If the user manually enters correction parameters into the respective text boxes, the "**Plot**" option must be clicked to update the graph.
+
+Horizontal and vertical limit values are used to constrain the maximum correction values to fit hardware limitations, which are typically related to the amount of line memory used.
+
+### Demosaic and Filter Section
+
+The chromatic aberration correction feature in the X5 ISP is implemented as an integrated part of the demosaicing function, which handles color interpolation for the Bayer pattern. This section of the CAC tool is used to specify the Bayer pattern layout of the test image and select desired filter functions. Additionally, it displays a preview of the interpolated test image, as shown below.
+
+![](_static/_images/calibration_tool_guide/image115.png)
+
+Figure 10.4‑5 Demosaic and Filter GUI
+
+![](_static/_images/calibration_tool_guide/image116.jpeg)
+
+The Bayer pattern is selected by activating the corresponding Bayer pattern checkbox on the left side of the image preview. The edge detection threshold for the color interpolation algorithm can be defined in the text field above the preview image. The default threshold value is 4. A higher value results in fewer edges being detected, while a lower value detects more edges. A value of 255 disables edge detection completely.
+
+The CAC hardware implementation allows vertical correction of ±2 pixels up/down. With reduced chroma filtering, maximum offsets of ±3 or even ±4 can be achieved (register ISP_CAC_CTRL).
+
+![](_static/_images/calibration_tool_guide/image117.png)
+
+The "**Simulate 2 additional Line Buffers**" checkbox allows the user to extend vertical offset capability, enabling vertical vector clipping up to ±3. In this case, reduced chroma filtering is not performed.
+
+![](_static/_images/calibration_tool_guide/image118.jpeg)
+
+The filter block can be configured below the preview image. The text fields "**Filter stage1 select, Sharpen Level**", "**Sharpen Level**", and "**Denoise Level**" are described in Part 2: Feature Control of the X5 ISP Programming Guide.
+
+The filter consists of three stages:
+
+- Stage 1. Filter stage 1 (values 0...8), a 3x3 average (blur) filter applied only to chrominance (R-G, B-G)  
+  - 0: Maximum blur  
+  - 4: Default, slight blur  
+  - 8: No operation  
+
+- Stage 2. Sharpening (values 0..10), applied only to luminance (G)  
+  - 0: No operation  
+  - 1: Slight sharpening  
+  - 10: Maximum sharpening  
+
+- Stage 3. Denoising (values 1..10), applied to both luminance (G) and chrominance (R-G, B-G)  
+  - 0: No operation  
+  - 1: Slight denoising (blurring)  
+  - 10: Maximum denoising  
+
+![](_static/_images/calibration_tool_guide/image119.jpeg)
+
+The "**Lum_weight Off**" checkbox allows deactivating a special feature of the filter algorithm. This feature suppresses noise more strongly in dark areas than in bright areas. Due to nonlinear Gamma correction in the subsequent processing chain, contrast and noise are emphasized in dark regions and suppressed in bright regions. To compensate, texture parameters are weighted according to the average luminance of a 5x5 neighborhood before comparison with the threshold.
+
+If the "**Filter_enable**" checkbox is not checked, no filtering is performed.
+
+### <span id="Color_Correction"/> Color Correction Section
+
+The Color Correction section is shown in Figure 10.4‑6.
+
+![](_static/_images/calibration_tool_guide/image120.png)
+
+Figure 10.4‑6 Color Correction GUI
+
+To successfully compute CAC parameters, the test image must have correct white balance; otherwise, the nonlinear optimization function used in the tool to derive CAC parameters may fail to converge. Therefore, correct white balance (WB) gain values must be specified here. Alternatively, automatic white balance can be used—this is a simple gray-world method implemented in the tool to derive WB gain values. The gray-world method is sufficient in this case since the CAC test charts used are black and white. Simply check the **Auto White-Balance** checkbox below the WB gain edit field. Correct color correction matrix (**X-Talk Matrix**) can also be inserted (optional—it does not affect the parameter estimation process, only the final image output). These parameters should be derived using the CC tool under the same illumination conditions used to generate the CAC test image. Parameters can be entered directly or loaded from an ASCII text file generated by the CC tool. Click the **Load ASCII file** option to load the ASCII text file.
+
+Black level values of the sensor used are specified in the Color Correction section. The absolute black level value depends on the per-pixel resolution selected in the bit width dialog during image loading. The bit width options are 10-bit or 12-bit per pixel.
+
+**Example:**
+
+For SMIA cameras, the black level of a 10-bit image is determined as decimal 64 (16 for 8-bit images). If this image is loaded with an internal processing bit width of 10 bits, the black level should be set to 64. Otherwise, if a 12-bit processing bit width is selected, the black level should be set to 256.
+
+To activate black level correction, check the **ISP_bls_enable** checkbox and enter values in the corresponding text fields **black_value_A** to **black_value_D**. Letters A to D correspond to colors in the Bayer pattern. As shown in Figure 10.4‑7, there are four possible configurations.
+
+![](_static/_images/calibration_tool_guide/image121.png)
+
+Figure 10.4‑7 Bayer Pattern Color Configurations
+
+A global gain value can also be specified. Its use is optional and does not affect CAC parameter estimation. The default global gain value is 1.
+
+### Gamma Correction Section
+
+Gamma correction can be applied at the end of the RGB processing pipeline. Gamma correction in the X5 ISP is based on a piecewise linear approximation of the true Gamma curve. By checking the corresponding checkbox, the segmentation of the curve can be changed from equidistant to logarithmic. Typically, standard Gamma curves use a logarithmic axis. Switching to an equidistant axis only makes sense when applying special curves.
+
+The tool can generate output values for sampled points of the Gamma curve by entering the desired Gamma value in the "**Fill table with gamma**" text field and clicking the "**Generate**" option. This populates the sample point text fields with calculated values and draws the corresponding curve in the chart. The approximated curve is drawn in blue, and the true Gamma curve is drawn in red.
+
+Special curves can also be generated by entering values directly into the sample point text fields or by loading a text file containing these values. To load a text file, click the "**Load ASCII file**" option.
+
+Gamma output values are always based on 10 bits per pixel, as implemented in the X5 ISP hardware.
+
+Gamma correction must be activated by checking the **gamma_out_enable** checkbox. Otherwise, no Gamma correction will be applied to the output image.
+
+The default Curve correction value for the sRGB color space corresponds approximately to Gamma 2.2. The specified Gamma value does not affect the quality of CAC estimation or correction.
+
+## Color Processing Control
+
+After processing the test image, the resulting image is displayed. The **Color Processing Control** window, shown in Figure 10.5‑1, presents color processing functions that allow adjustment of contrast, brightness, saturation, and hue.
+
+![](_static/_images/calibration_tool_guide/image122.jpeg)
+
+Figure 10.5‑1 Color Processing Control Window
+
+This is a post-processing step for the result image and is independent of previous processing steps. A key feature of this window is the ability to save the processed image to a file by clicking the **Save Image** option. This allows saving the processed image for further measurements.
+
+## Processed Image Display
+
+The processed result image is displayed in a separate window, as shown in Figure 10.6‑1.
+
+![](_static/_images/calibration_tool_guide/image123.png)
+
+Figure 10.6‑1 Processed Image Display
+
+Depending on the settings in the tool sections, the selected processing steps are applied to the image. The image window allows zooming, panning, and pixel value picking, similar to MATLAB's `imshow` function.
+
+Zipper-like artifacts appear at the image edges. These are related to edge handling in the CAC tool, which makes no assumptions or estimations for edge pixels outside the visible range. Therefore, some artifacts may be visible, though they are unrelated to CAC parameter processing. In the X5 ISP hardware, edge pixels are handled differently, so such artifacts do not appear.
+
+## Test Images
+
+Chromatic aberration is most easily observed in images containing only white and black objects. At the edges of these objects, chromatic aberration becomes visible. A recommended chromatic aberration test pattern is shown in Figure 10.7‑1.
+
+![](_static/_images/calibration_tool_guide/image124.png)
+
+Figure 10.7‑1 Recommended Test Pattern for Chromatic Aberration
+
+The more edges present in the image, the more favorable it is for parameter calculation.
+
+Although the alternative patterns shown in Figure 10.7‑2 have fewer edges than the first pattern, they can still be used.
+
+![](_static/_images/calibration_tool_guide/image125.png) ![](_static/_images/calibration_tool_guide/image126.png)
+
+Figure 10.7‑2 Alternate Test Patterns for Chromatic Aberration
+
+The image should be perfectly focused. It is recommended to use a test chart larger than 39 inches × 27 inches, captured from a distance of approximately 39 inches. Microsoft Visio files and high-resolution TIFF versions of the test patterns are provided.
+
+# Generate Default Calibration Parameter Files in XML
+
+## <span id="DPCC"/> Defect Pixel Color Correction
+
+Calibration data for DPCC (Defect Pixel Color Correction) is provided in the **dpcc_para.txt** file included in the release package.
+
+![](_static/_images/calibration_tool_guide/image127.png)
+
+## <span id="AEC"/> Auto Exposure Calibration
+
+Calibration data for auto exposure is provided in the **aec_para.m** and **k_para.txt** files included in the release package.
+
+aec_para.m
+
+![](_static/_images/calibration_tool_guide/image128.png)
+
+The K-factor relates to the sensor’s sensitivity to light and is defined in the **k_para.txt** file.
+
+The K-factor is different from the camera’s ISO. ISO is more like sensor gain; it changes with lighting conditions, whereas the K-factor is a fixed value that can be adjusted. The K-factor, together with sensor gain and exposure time, helps determine whether a scene is indoor or outdoor.
+
+**k_para.txt**
+
+![](_static/_images/calibration_tool_guide/image129.png)
+
+## <span id="HDR"/> HDR/Native HDR
+
+Native HDR parameters are provided by the sensor vendor.
+
+Calibration data for HDR and native HDR is provided in the **hdr_para.txt** file included in the release package.
+
+% HDR parameter example
+
+![](_static/_images/calibration_tool_guide/image130.png)
+
+![](_static/_images/calibration_tool_guide/image131.png)
+
+## <span id="PRL"/> Photo Response Linearity
+
+Calibration data for photo response linearity is provided in the **degamma_para.txt** file included in the release package.
+
+![](_static/_images/calibration_tool_guide/image132.png)
+
+Most sensors have good linearity, so default parameters can be provided via the **degamma_para.txt** file. However, if a sensor has poor linearity, alternative degamma parameters provided by the sensor vendor can be used.
+
+# Supplementary Tools
+
+## Color Correction Synthesizer Tool
+
+The Color Correction Synthesizer tool is used to generate artificial scene images of a ColorChecker chart or ColorCheckerSG chart. These artificial scenes serve as input to the color calibration tool when real images cannot be captured under laboratory conditions.
+
+### Introduction to the Color Correction Synthesizer Tool
+
+The automatic white balance (AWB) control loop of the X5 ISP requires a set of different color profiles defined in the X5 ISP control software. These color profiles are obtained by capturing ColorChecker targets under various lighting conditions. The color calibration tool is then used to compute the values required by the X5 ISP hardware from these images.
+
+If the required lighting conditions are unavailable in the lab, the Color Correction Synthesizer (CCSynthesizer) tool can be used to generate artificial scene images under selectable illuminants for a specific image sensor. Before running CCSynthesizer, the spectral response curves of the target image sensor must be loaded into the tool.
+
+The CCSynthesizer GUI shown in Figure 12.1‑1 allows the user to select one or more illuminants and generate images.
+
+![](_static/_images/calibration_tool_guide/image133.png)
+
+Figure 12.1‑1 Color Checker Synthesizer Tool GUI
+
+The tool creates a separate image file for each selected illuminant. The output image format is .png. The spectral definitions of the illuminants follow CIE (Commission Internationale de l’Éclairage) standards.
+
+### Load Sensor Spectral Response Menu
+
+Before generating image files, the sensor's sensitivity curves must be loaded. This curve represents the spectral sensitivity of the target image sensor to the three primary colors: red, green, and blue. Figure 12.1‑2 shows an example of such a curve.
+
+![](_static/_images/calibration_tool_guide/image134.png)
+
+Figure 12.1‑2 Spectral Response Curve of an Image Sensor
+
+The spectral response curve of the target image sensor can be loaded from a text file.
+
+The text file must have the following format:
+
+|    <br>Column 1:    	|    <br>this column contains the   wavelength of the light in nanometers    	|
+|:-------------------:	|:--------------------------------------------------------------------------:	|
+|    <br>Column 2:    	|                         <br>red sensitivity values                         	|
+|    <br>Column 3:    	|                        <br>green sensitivity values                        	|
+|    <br>Column 4:    	|                         <br>blue sensitivity values                        	|
+
+Columns are separated by commas. The sampling points of the curve should range from 380 nm to 730 nm in 10 nm increments. Sensitivity values do not require units, as the tool only needs relative values. Internally, sensitivity values are mapped to the range `[0..1]`.
+
+Below is an example of a spectral response curve text file:
+
+```
+380,0.26226,0.1608,0.31022
+390,13.245,10.035,28.801
+400,18.964,19.316,68.754
+410,24.304,29.598,124.55
+420,23.767,30.415,149.12
+430,22.543,33.149,161.17
+440,22.603,44.127,184.07
+450,23.218,55.27,209.67
+460,24.063,64.02,215.33
+470,27.154,87.469,211.07
+480,30.461,127.21,201.2
+```
+
+--- 
+
+Let me know if you'd like this exported in Markdown, HTML, or PDF format.490,34.762,174.79,177.68  
+500,41.068,220.16,149.58  
+510,49.424,248.27,115.77  
+520,60.926,272.83,92.564  
+530,66.451,285.46,82.773  
+540,64.961,274.89,75.672  
+550,61.985,249.26,66.388  
+560,61.445,221.64,58.419  
+570,94.811,191.24,54.405  
+580,205.04,175.05,59.287  
+590,278.5,147.42,58.32  
+600,287.82,111.12,50.848  
+610,276.31,83.046,44.126  
+620,234.76,64.909,37.86  
+630,191.7,52.999,32.985  
+640,145.74,40.745,26.912  
+650,85.741,25.098,17.363  
+660,41.35,13.449,9.4641  
+670,17.856,6.8833,4.697  
+680,8.1439,3.7525,2.4365  
+690,5.8114,3.0677,1.9267  
+700,3.8089,2.1817,1.3354  
+710,2.1029,1.2448,0.74725  
+720,1.795,1.0481,0.62607  
+730,1.7775,1.038,0.62145  
+
+```
+
+### Synthesis Options
+
+![](_static/_images/calibration_tool_guide/image135.png)
+
+After selecting the desired illumination conditions and ColorChecker type, click **Synthesize**. A window will then open, allowing you to select a folder to specify where the generated image should be stored, as shown in the figure below.
+
+![](_static/_images/calibration_tool_guide/image136.png)
+
+Figure 12.1‑3 Folder Selection Window to Save the Color Checker Image
+
+The filename of the image will be automatically created based on the selected illumination and ColorChecker type. Additionally, the spectral curves of the selected illuminations will be displayed as reference, as shown below.
+
+![](_static/_images/calibration_tool_guide/image137.png)
+
+Figure 12.1‑4 Spectral Curves of Selected Illuminations
+
+These spectral curves are built-in and cannot be loaded externally. They comply with the CIE-defined spectral curve standards.
+
+### View Color Checker Menu
+
+The "**View Color Checker**" menu option allows viewing the generated image. An example output is shown in the figure below.
+
+![](_static/_images/calibration_tool_guide/image138.png)
+
+Figure 12.1‑5 Generated Color Checker Image
+
+## Image Correction Tool
+
+The image correction tool is used to correct distorted images. A typical use case for this tool is correcting Color Checker images captured under 45°/0° alignment for further analysis in IMATEST.
+
+![](_static/_images/calibration_tool_guide/image139.png)
+
+To correct an image, follow these steps:
+
+Click the "**Yes**" option.
+
+![](_static/_images/calibration_tool_guide/image140.png)
+
+Select the image captured from the Color Checker.
+
+![](_static/_images/calibration_tool_guide/image141.png)
+
+Use the right mouse button to click on the four corners of the Color Checker:
+
+![](_static/_images/calibration_tool_guide/image142.png)
+
+The corrected image will be displayed.
+
+![](_static/_images/calibration_tool_guide/image143.png)
+
+If the result is satisfactory, save the image; otherwise, click Cancel.
+
+![](_static/_images/calibration_tool_guide/image144.png)
+
+If you wish to process another image, click **"Yes"**. The tool will remember the read and write paths.
+
+## <span id="XML_Generator"/>XML Generator
+
+To run the XML Generator, calibration data must first be generated as input for the XML Generator. Then, the generated calibration parameters must be copied into the predefined calibration parameter directory.
+
+There are two ways to generate calibration parameters: using calibration tools or using default files provided in the release package.
+
+The table below specifies the methods for obtaining calibration data and the locations of the calibration parameter files.
+
+| Calibration Data                                             | Generation Method or Parameter File | Calibration Parameter File Location              |
+| ------------------------------------------------------------ | ----------------------------------- | ------------------------------------------------ |
+| [Auto White Balance](./calibration_tool_guide.html#span-id-awb-tool-auto-white-balance-tool) | Calibration Tools                   | <sensor>/<lens>/<sample>/AWB/                    |
+| [Black Level Correction](./calibration_tool_guide.html#span-id-otarequeststart-black-level-correction) | Calibration Tools                   | <sensor>/<lens>/<sample>/BlackLevel/             |
+| [Chromatic Aberration](./calibration_tool_guide.html#span-id-cac-tool-chromatic-aberration-correction-tool) | Calibration Tools                   | <sensor>/<lens>/<sample>/ChromaticAberration/    |
+| [Color Calibration](./calibration_tool_guide.html#span-id-color-calibration-color-calibration) | Calibration Tools                   | <sensor>/<lens>/<sample>/ColorReproduction/      |
+| [Defect Pixel Color Correction](./calibration_tool_guide.html#span-id-dpcc-defect-pixel-color-correction) | dpcc_para.txt                       | <sensor>/<lens>/<sample>/DefectPixel/            |
+| [Auto Exposure Calibration](./calibration_tool_guide.html#span-id-aec-auto-exposure-calibration) | aec_para.m;  k_para.txt             | <sensor>/<lens>/<sample>/ExposureCalibration/    |
+| [HDR](./calibration_tool_guide.html#span-id-hdr-hdr-native-hdr) | hdr_para.txt                        | <sensor>/<lens>/<sample>/HDR/                    |
+| [Lens Shade Correction](./calibration_tool_guide.html#span-id-ls-tool-lens-shading-correction-tool) | Calibration Tools                   | <sensor>/<lens>/<sample>/LensShading/            |
+| [Noise Calibration](./calibration_tool_guide.html#span-id-nc-tool-noise-calibration-tool) | Calibration Tools                   | <sensor>/<lens>/<sample>/Noise/                  |
+| [Photo Response Linearity](./calibration_tool_guide.html#span-id-prl-photo-response-linearity) | degamma_para.txt                    | <sensor>/<lens>/<sample>/PhotoResponseLinearity/ |
+
+Table 12.3‑1 Calibration Data for XML Generation
+
+| **IP version**   | **BLC** | **LSC** | **CCM** | **AWB** | **NR** | **CAC** |
+| ---------------- | ------- | ------- | ------- | ------- | ------ | ------- |
+| **isp pico**     | √       |         | √       | √       |        | √       |
+| **isp nano**     | √       | √       | √       | √       | √      | √       |
+| **others**       | √       | √       | √       | √       | √      | √       |
+
+Table 12.3‑2 Modules corresponding to different IP versions
+
+### Manually Generate XML Files
+
+After generating all calibration data, for each calibration parameter, follow these steps to create individual XML files for each resolution:
+
+1.  Create a folder using the sensor name (e.g., /OV2775)
+
+2.  Create a subfolder using the lens name (e.g., /8M)
+
+3.  Create a subfolder using the sample name (e.g., /01)
+
+4.  Create subfolders for each calibration parameter (see table above)
+
+5.  Copy the calibration parameter files into the corresponding parameter folders.
+
+**For example:** For each \<resolution\>:
+
+After copying all calibration parameter files into their respective folders, run the XML Generator by clicking the XML Generator option on the main window. This will generate XML files in the `/out_<sensor>` folder.  
+Step 1) Select the data location to be converted into XML files by clicking the Browse... option.  
+Step 2) Select Sensor: e.g., OV2775  
+Step 3) Select Lens: e.g., 8M  
+Step 4) Select Data: e.g., 01, 02, 03; this refers to calibration samples, where 01 must contain complete calibration data (first round calibration data). Other samples may contain partial data, and you may choose to re-calibrate.  
+Step 5) Enter resolution information: width and height  
+Step 6) Enter creator information.  
+Step 7) Click Apply to generate XML files, which will be output to \<sensor\>/\<lens\>/XML.
+
+```
+<sensor>  ---<lens>
+--------<sample>
+------------<AWB>
+--------------------<AWB parameters>.txt
+<BlackLevel>
+--------------------<BLS parameters>.txt
+...
+
+-1928x1088
+|--OV2775
+|--8M
+|--01
+|--AWB
+awb_para.mat awb_para.txt
+|--BlackLevel
+bls_para.txt
+|--ChromaticAberration
+cac_estimate_params.orig cac_estimate_params.txt
+|--ColorReproduction |--A
+|--cc_para_100.txt |--D50
+|--cc_para_100.txt |--D65
+|--cc_para_100.txt |--F11
+|--cc_para_100.txt |--F2
+|--cc_para_100.txt |--H
+|--cc_para_100.txt |--DefectPixel
+dpcc_para.txt
+|--ExposureCalibration aec_para.m
+k_para.txt
+|--HDR
+hdr_para.txt
+|--LensShading |--A
+|--lsc_para_100.txt |--D50
+|-lsc_para_100.txt |--D65
+|--lsc_para_100.txt |--F11
+|--lsc_para_100.txt |--F2
+|--lsc_para_100.txt |--Noise
+dpf_para.txt
+|--PhotoResponseLinearity
+degamma_para.txt
+
+```
+
+After all calibration parameter files have been copied into their respective folders, run the XML Generator by clicking the **XML Generator** option on the main window. This will generate XML files in the `/out_<Sensor>` folder.
+
+![](_static/_images/calibration_tool_guide/image145.png)
+
+Figure 12.3‑1 XML Generator
+
+Step 1) Select the data location to be converted into XML files by clicking the **Data Location** option.
+
+Step 2) Select **Sensor**: e.g., OV2775.
+
+Step 3) Select **Lens**: e.g., 8M.
+
+Step 4) Select **Data**: e.g., 01, 02, 03; this refers to calibration samples, where 01 must contain complete calibration data (first round calibration data). Other samples may contain partial data, and you may choose to re-calibrate.
+
+Step 5) Enter **Resolution** information: width and height.
+
+Step 6) Enter **Creator** information.
+
+Step 7) Click **Apply** to generate XML files, which will be output to the \<Sensor\>/\<Lens\>/XML folder.
+
+### (Optional) Automatically Generate XML Files
+
+To automatically generate an XML file, you need to complete all modules and pay special attention to the type of CCT (Color Checker Tool). Follow the steps below to automatically generate an XML file:
+
+Step 1) Determine the root directory  
+Select the data location to be converted into XML files by clicking the **Browse** option.
+
+Step 2) Click the **Auto Generate** option.
+
+If calibration data for any module is missing, the tool will write default values into the XML file.
+```

@@ -1,0 +1,342 @@
+# X5 Customer Root RSA Key Hash Burning and Usage
+
+**Only non-secure chips support burning the Customer Root RSA Key Hash. You can use the [boardinfo interface](../../../driver_develop_guide/44-boardinfo.html) to check whether the current chip is a secure chip, and if so, which type of secure chip it is.**
+
+- On chips without burned keys, the field "sec_chip" is "nosec_chip".
+- On chips with D-Robotics key burned, the field "sec_chip" is "sec_chip1".
+- On chips with Customer Root RSA Key Hash burned, the field "sec_chip" is "sec_chip2".
+
+## Introduction
+
+This document mainly describes how customers can burn the Customer Root RSA Public Key Hash into eFuse, and during subsequent secure boot processes, this key will be used to verify the signatures of BL2, BL2_CFG, DDR_FW, BL31, OP-TEE, and U-Boot.
+
+![secure_boot_i](./_static/_images/secure_boot_i.png)
+
+The boot process is shown in the figure above:
+
+- BootROM is responsible for verifying and loading BL2. BootROM uses RSA-4096 to verify BL2.
+- BL2 is responsible for loading and verifying various BL3X images, including BL31, OP-TEE, DDR FW, BL2 CFG, and U-Boot, all verified using RSA.
+- In all the above stages, the hash of the RSA-4096 key used is the Customer Root RSA Public Key Hash stored in eFuse.
+- After burning the Customer Root RSA Public Key Hash, global secure boot is enabled by default, and images such as boot and system will also be verified. For details, please refer to [Kernel & RootFS Verification](../secure_boot/secure_boot.html#span-id-boot-system-verify-kernel-rootfs-verification).
+
+## Replacement of Customer Root RSA Private Key
+
+The Customer Root RSA private key is located at:
+
+```bash
+device/horizon/x5/board_cfg/soc/bl2_cfg/bl2_rot_prikey.pem
+```
+
+Customers should replace this key when using it; the signature verification algorithm uses RSA-4096. You can generate the private key file using the following command:
+
+```bash
+# After replacing the Customer Root Private Key, please ensure its protection and avoid leakage
+openssl genrsa -out bl2_rot_prikey.pem 4096   # Generate private key
+```
+
+## Burning Customer Root Public Key Hash
+
+For information about eFuse burning, please first read the section [eFuse Burning](./efuse_update.html#bl2-update-efuse) in the X5 public documentation, then proceed with the steps below.  
+Currently, burning the Customer Root Public Key Hash supports two methods: one is through BL2_CFG during the BL2 phase at boot time, and the other is via the libefuse interface on the Kernel side.
+
+### <span id="bl2-cfg-update"/> BL2_CFG Burning
+
+eFuse configuration information is located in the BL2_CFG file, whose path is:
+
+```bash
+device/horizon/x5/board_cfg/soc/bl2_cfg/bl2_cfg.json
+```
+
+```
+{
+    "bl2_cfg": {
+        ...
+    },
+    "efuse_cfg": {
+      "bypass": 0,
+      "secure_boot": "false",
+      "secure_boot_all": "true",
+      "debug_disable": "false",
+      "burn_user_rot_key": "false",
+      "status_gpio" : {
+          "gpio_sub": "none",
+          "gpio_group": 0,
+          "gpio_num": 0
+      },
+      "nonsecure_bank": {
+          "bank11":["0x0"],
+          "bank12":["0x0"],
+          "bank13":["0x0"]
+      },
+      "delay_before_efuse": 0,
+      "delay_after_efuse": 0
+    },
+    ...
+}
+```
+
+- `bypass`: Whether BL2 burns eFuse. 1 means bypass; 0 means BL2 will burn eFuse.
+- `secure_boot_all`: Whether BL2 burns the Customer Root Public Key Hash. "true" means burn. By default, this field is empty, meaning "false".
+
+Below is the boot log when burning eFuse:
+
+![bl2_boot_log](./_static/_images/bl2_boot_log.png)
+
+Below is the secure boot log after rebooting, which verifies the aforementioned images:
+
+```shell
+SNOTICE:  Welcome to Horizon X5 ASIC BOOTROM - V4.1
+...
+NOTICE:  Enter media_source_select process(1).
+NOTICE:  Get S5PK
+NOTICE:  [verify_signature] pass.  # Verify BL2
+NOTICE:  [verify_hash] pass.
+NOTICE:  [verify_hash] pass.
+NOTICE:  BL1: BL2 memory layout address = 0x1fe9f000
+NOTICE:  BL1: Booting BL2
+...
+NOTICE:  fip index:0
+NOTICE:  GET BL2 ROTPK FROM OTP
+NOTICE:  [verify_signature] pass. # Verify BL2_CFG
+NOTICE:  [verify_hash] pass.
+NOTICE:  [verify_signature] pass.
+NOTICE:  [verify_signature] pass.
+NOTICE:  start to load bl2 cfg image
+NOTICE:  [verify_hash] pass.
+NOTICE:  BL2 CFG ADDR:0x1ff00000, MAGIC:0x474643324c424248
+...
+NOTICE:  disable wdt
+NOTICE:  GET BL2 ROTPK FROM OTP
+NOTICE:  [verify_signature] pass.   # Verify ddr_fw
+NOTICE:  [verify_hash] pass.
+NOTICE:  [verify_signature] pass.
+NOTICE:  start to load ddr image
+NOTICE:  [verify_hash] pass.
+NOTICE:  run ddr Fw
+...
+NOTICE:  ddr ready
+NOTICE:  GET BL2 ROTPK FROM OTP
+NOTICE:  [verify_signature] pass.  # Verify bl31
+NOTICE:  [verify_hash] pass.
+NOTICE:  [verify_signature] pass.
+NOTICE:  start to load bl31 image
+NOTICE:  [verify_hash] pass.
+NOTICE:  GET BL2 ROTPK FROM OTP
+NOTICE:  [verify_signature] pass.  # Verify optee
+NOTICE:  [verify_hash] pass.
+NOTICE:  [verify_signature] pass.
+NOTICE:  start to load optee image
+NOTICE:  [verify_hash] pass.
+NOTICE:  [verify_hash] pass.
+NOTICE:  start to load uboot image
+NOTICE:  [verify_hash] pass.       # Verify uboot
+NOTICE:  BL1: Booting BL31
+...
+
+U-Boot 2022.10-ga0b1798835 (Jan 15 2025 - 21:16:27 +0800)
+
+...
+read_is_device_unlocked not supported yet
+Can not find partition 'boot_a'
+## Android Verified Boot 2.0 version 1.1.0
+read_is_device_unlocked not supported yet
+read_rollback_index not supported yet
+Verification passed successfully   # Verify boot
+## Loading kernel from FIT Image at 90000000 ...
+   Using 'boardid-0xFF10' configuration
+   Trying 'kernel' kernel subimage
+   Verifying Hash Integrity ... OK
+   Decrypting Data ... OK
+## Loading fdt from FIT Image at 90000000 ...
+   Using 'boardid-0xFF10' configuration
+   Trying 'fdt3' fdt subimage
+   Verifying Hash Integrity ... OK
+   Decrypting Data ... OK
+   Booting using the fdt blob at 0x909200e4
+   Uncompressing Kernel Image
+   Loading Device Tree to 0000000087fd3000, end 0000000087ffb77c ... OK
+Set Mem[ion_reserved_2g] Size to 0x0000000020000000@0xa4100000
+Set Mem[ion_carveout_2g] Size to 0x0000000020000000@0xc4100000
+Set Mem[ion_cma_2g] Size to 0x000000000c000000@0xe4100000
+enable CPU 1.8G!
+
+Starting kernel ...
+
+[    0.000000] Linux version 6.1.83-DR-PL5.1_V1.0.16 (lzw@Dpx-5CD32807NR) (aarch64-none-linux-gnu-gcc (Arm GNU Toolchain 11.3.Rel1) 11.3.1 20220712, GNU ld (Arm GNU Toolchain 11.3.Rel1) 2.38.20220708) #9 SMP PREEMPT Sat Dec 28 14:36:40 CST 2024
+[    0.000000] Kernel command line: console=ttyS0,921600n8 root=/dev/dm-0 ro rootwait hobotboot.slot_suffix=_a hobotboot.reason=UBOOT_RESET hobotboot.medium=MMC hobotboot.mode=normal hobotboot.ab_switch_reason=misc-broken hobotboot.pmic_type=dual-pmic     dm-mod.create="dm-verity,,,ro,0 331488 verity 1 /dev/mmcblk0p9 /dev/mmcblk0p9 4096 4096 41436 41438 sha256 c40af26e5dfece85c3daecc5a43dca9ca00cabacbcf2500f57f5d86c1e5a8260 c405f45a37da45645bb4d5fac354ef14030cfc18ee3e0eb7371349fd20d09988 2 restart_on_corruption ignore_zero_blocks" androidboot.verifiedbootstate=green
+
+# dm-verity in kernel cmdline indicates system verification will be performed
+...
+Welcome to Buildroot
+buildroot login: root
+Password:
+root@buildroot:~#
+```
+
+### hbre libefuse Burning
+
+The interface header file is located at ```hbre/libefuse/include/drobot_efuse.h```. The following four interfaces are relevant to this function:
+
+```C
+# Official interface for production use
+int drobot_efuse_update_key_hash_and_sec_boot(const char *hash_file); // Burn key hash and secure boot flag
+
+# Debug interfaces
+int drobot_efuse_update_key_hash(const char *hash_file); // Burn key hash only
+int drobot_efuse_update_sec_boot(void); // Burn secure boot flag only
+int drobot_efuse_dump_key_hash_and_sec_boot(uint32_t *hash_data, // Dump burned key hash and secure boot flag
+                            uint32_t hash_size, uint32_t *is_sec_boot);
+```
+
+#### Example of Official Interface Usage
+
+```C
+#include <stdio.h>
+#include <string.h>
+#include <stdlib.h>
+#include <drobot_efuse.h>
+
+int main(int argc, char *argv[])
+{
+    int32_t ret = 0;
+
+    if ((argc < 2) || (strncmp(argv[1], "-h", strlen("-h") + 1) == 0) ||
+        (strncmp(argv[1], "--help", strlen("--help") + 1) == 0)) {
+        printf("usage: %s hash_file\n", argv[0]);
+        return -1;
+    }
+
+    ret = drobot_efuse_update_key_hash_and_sec_boot(argv[1]);
+    if (ret) {
+        printf("update customer root key hash failed\n");
+        return -1;
+    }
+    printf("update customer root key hash success\n");
+    return 0;
+}
+```
+
+The input parameter of the interface is the root key hash file, located in the build output directory: ```out/deploy/uboot/pubkey-hash.txt```. After replacing the key as described in Chapter 2, you must rebuild the full image so that the content of ```pubkey-hash.txt``` corresponds to the hash of the new public key. The content of ```pubkey-hash.txt``` is as follows:
+
+```
+public key hash[0]: 0x14cbfc67
+public key hash[1]: 0x66fd37ba
+public key hash[2]: 0xf4a7d476
+public key hash[3]: 0x65bf079e
+public key hash[4]: 0x5a83a3ad
+public key hash[5]: 0xa6104524
+public key hash[6]: 0x00ed3137
+public key hash[7]: 0x1eff5f0d
+```
+
+Below is the log when running successfully:
+
+![libefuse_success](./_static/_images/libefuse_success.png)
+
+After rebooting, you can call the ```drobot_efuse_dump_key_hash_and_sec_boot``` interface to check the burned status:
+
+```C
+#include <stdio.h>
+#include <string.h>
+#include <stdlib.h>
+#include <drobot_efuse.h>
+
+int main(int argc, char *argv[])
+{
+    int32_t ret = 0;
+    uint32_t hash_data[8] = {0};
+    uint32_t is_sec_boot = 0;
+
+    ret = drobot_efuse_dump_key_hash_and_sec_boot(hash_data, sizeof(hash_data), &is_sec_boot);
+    if (ret)
+        return -1;
+
+    for (uint32_t i = 0; i < 8; i++) {
+        printf("hash data[%d]: 0x%08x\n", i, hash_data[i]);
+    }
+
+    if (is_sec_boot == 1) {
+        printf("[secure boot all]: True\n");
+    } else {
+        printf("[secure boot all]: False\n");
+    }
+    return 0;
+}
+```
+
+Below is the log when running successfully:
+
+![libefuse_dump_success](./_static/_images/libefuse_dump_success.png)
+
+#### Debug Interface Example
+
+The debug interfaces can be used to test whether the ```pubkey-hash.txt``` file to be burned corresponds correctly to ```device/horizon/x5/board_cfg/soc/bl2_cfg/bl2_rot_prikey.pem```, preventing widespread eFuse mis-burning.
+
+- Call `drobot_efuse_update_key_hash` alone to burn the hash. If successful, reboot.
+- Call `drobot_efuse_dump_key_hash_and_sec_boot` alone to dump the key_hash, and compare it with the `pubkey-hash.txt` on the board and the one in the code directory `out/deploy/uboot/pubkey-hash.txt`. If they match, the burn was correct. If not, investigate the cause. If the key hash is burned incorrectly, do **not** proceed with further steps. The board can only be used as a non-secure board. At this point, the secure boot all flag is False.
+- Call `drobot_efuse_update_sec_boot` alone to burn the secure boot all flag. If successful, reboot — the chip will enter secure boot mode. This interface must only be called after `drobot_efuse_update_key_hash` has succeeded.
+- Call `drobot_efuse_dump_key_hash_and_sec_boot` alone to query the burn status.
+
+### Dump eFuse Burn Status
+
+In addition to checking the eFuse burn status via the `drobot_efuse_dump_key_hash_and_sec_boot` interface in libefuse, you can also view it through commands in U-Boot.
+
+Enter the U-Boot command line and use the command: ```efuse dump root_hash```
+
+![uboot_dump_success](./_static/_images/uboot_dump_success.png)
+
+## Image Compilation
+
+After completing the eFuse configuration in BL2_CFG or developing the application using libefuse to burn eFuse, compile the images according to this section.
+
+To use the Customer Root RSA Private Key, an additional configuration must be added in the configuration file so that the build system uses this key to sign relevant images in miniboot and U-Boot.
+
+Take X5_EVB_debug as an example. The configuration file is located at:
+
+```bash
+device/horizon/x5/board_x5_evb_debug_config.mk
+```
+
+![build_cfg](./_static/_images/build_cfg.png)
+
+Add the following to the above configuration:
+
+```bash
+export HR_ENABLE_CUSTOMER_KEY="yes"
+```
+
+`./bd.sh lunch` Select the modified configuration, take `board_x5_evb_debug_config.mk` as an example
+
+```
+$ ./bd.sh lunch
+
+You're building on #1 SMP Fri Apr 2 22:23:49 UTC 2021
+Lunch menu... pick a combo:
+      0. horizon/x5/board_x5_evb_debug_config.mk
+      1. horizon/x5/board_x5_evb_jammy_debug_config.mk
+      2. horizon/x5/board_x5_evb_jammy_release_config.mk
+      3. horizon/x5/board_x5_evb_nand_debug_config.mk
+      4. horizon/x5/board_x5_evb_nand_release_config.mk
+      5. horizon/x5/board_x5_evb_release_config.mk
+      6. horizon/x5/board_x5_soc_debug_config.mk
+      7. horizon/x5/board_x5_soc_release_config.mk
+Which would you like? [0] : 0
+You are selected board config: horizon/x5/board_x5_evb_debug_config.mk
+```
+
+Then run the command to build the full image:
+
+```bash
+./bd.sh
+```
+
+
+## Notes
+
+- Regardless of the method used to burn eFuse, ensure that before burning, the root key hash area in eFuse is all zeros and the secure boot all flag is False. Otherwise, eFuse burning will fail.
+
+    ![update_failed](./_static/_images/update_failed.png)
+
+- If using BL2_CFG to burn, according to [BL2_CFG](./cus_key_hash_update.html#bl2-cfg-update), perform a full build, then flash the image onto a non-secure chip board and boot it.
+
+- If using libefuse to burn, also flash the fully built image onto a non-secure chip board. After booting, push the eFuse-burning application and the hash file `out/deploy/uboot/pubkey-hash.txt` to the board, then use the program to burn the eFuse.
