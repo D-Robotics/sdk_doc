@@ -93,6 +93,9 @@ rm -rf "$REPO_ROOT/html/.doctrees"
 rm -f "$REPO_ROOT/html/.buildinfo.bak"
 find "$REPO_ROOT/html" -name '.DS_Store' -delete 2>/dev/null || true
 
+echo "==> 注入 umami 统计脚本"
+python3 "$REPO_ROOT/scripts/inject-umami.py" "$REPO_ROOT/html"
+
 echo "==> 完成"
 echo "    html/    文件数: $(find "$REPO_ROOT/html" -type f | wc -l | tr -d ' ')"
 echo "    casefix/ 文件数: $(find "$REPO_ROOT/casefix" -type f | wc -l | tr -d ' ')"

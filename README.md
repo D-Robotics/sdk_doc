@@ -19,6 +19,8 @@
 | `html/` | 站点根目录，`html/index.html` 为入口 |
 | `casefix/` | macOS 无法存放的大小写冲突文件，CI 上传前还原到 `html/` |
 | `scripts/import-x5-package.sh` | 用新的 `tar.gz` 交付包更新 `html/` |
+| `scripts/inject-umami.py` | 给 `html/` 所有页面注入 umami 统计脚本（导入脚本和 workflow 会自动执行） |
+| `scripts/umami-events.js` | 站内自定义事件埋点脚本源文件 |
 | `.github/workflows/deploy-oss.yml` | 同步 OSS 的 workflow |
 
 ## 首次建仓
@@ -82,4 +84,8 @@
   不存在的旧文件。如果需要完全镜像，请手动执行 `ossutil sync html/ oss://cn-rdk-front-prod/sdk_doc/versions/latest/ --delete`，
   执行前务必确认本地 `html/` 完整。
 - **文件大小**：GitHub 单文件上限 100MB，当前包内最大文件约 8MB，满足要求。
+- **umami 统计**：上游交付包不含 umami 注入。`scripts/inject-umami.py` 会把
+  `scripts/umami-events.js` 复制到 `html/_static/` 和 `html/en/_static/`，并在每个 HTML 的
+  `</head>` 前插入 `cloud.umami.is/script.js` 与 `_static/umami-events.js` 引用（按页面深度自动
+  计算相对路径）。导入脚本和 workflow 都会自动执行，重复执行不会重复注入。
 - **只上传站点内容**：workflow 只同步 `html/` 目录，README、workflow、脚本不会出现在 OSS 上。
