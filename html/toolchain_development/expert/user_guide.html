@@ -1,7 +1,7 @@
 
 <html class="writer-html5" lang="zh-CN">
 <head>
-  <meta charset="utf-8"></meta><meta name="generator" content="Docutils 0.18.1: http://docutils.sourceforge.net/"></meta>
+  <meta charset="utf-8"></meta><meta name="generator" content="Docutils 0.19: https://docutils.sourceforge.io/"></meta>
 
     <meta property="article:modified_time" content="2026-03-31T15:31:59+08:00"></meta>
   <meta name="viewport" content="width=device-width, initial-scale=1.0"></meta>
@@ -212,6 +212,14 @@
     </div>
 
     
+    <div class="version-switcher-top">
+        <span class="version-switcher-label">版本</span>
+        <span class="version-switcher-btn">
+            <select id="version-select" class="version-select" aria-label="选择文档版本">
+            </select>
+        </span>
+    </div>
+    
     
            <div itemprop="articleBody">
              
@@ -232,7 +240,7 @@
 <p>浮点<wbr>模型<wbr>变为<wbr>定点<wbr>模型<wbr>的<wbr>过程<wbr>存在<wbr>一定<wbr>的<wbr>精度<wbr>误差，越是<wbr>量化<wbr>友好<wbr>的<wbr>浮点<wbr>模型， qat 精度<wbr>提升<wbr>越<wbr>容易，量化<wbr>后<wbr>的<wbr>精度<wbr>也<wbr>越<wbr>高。一般而言，有<wbr>以下<wbr>几种<wbr>情况<wbr>会<wbr>导致<wbr>模型<wbr>变得<wbr>量化<wbr>不<wbr>友好：</p>
 <ol class="simple">
 <li><p>使用<wbr>有<wbr>精度<wbr>风险<wbr>的<wbr>算子。例如： softmax , layernorm 等（详见 op 文档），这<wbr>类算子<wbr>一般<wbr>底层<wbr>由<wbr>查表<wbr>或<wbr>多个 op 拼接<wbr>实现，容易<wbr>发生<wbr>掉<wbr>点<wbr>问题。</p></li>
-<li><p>一次 forward 中<wbr>多次<wbr>调用<wbr>同一<wbr>算子。同一<wbr>算子<wbr>多次<wbr>调用，对应<wbr>的<wbr>输出<wbr>分布<wbr>存在<wbr>差异，但<wbr>只会<wbr>统计<wbr>一组<wbr>量化<wbr>参数，当<wbr>多次<wbr>调用<wbr>的<wbr>输出<wbr>分布<wbr>差异<wbr>过大时，量化<wbr>误差<wbr>会<wbr>变<wbr>大。</p></li>
+<li><p>一次 forward 中<wbr>多次<wbr>调用<wbr>同一<wbr>算子。同一<wbr>算子<wbr>多次<wbr>调用，对应<wbr>的<wbr>输出<wbr>分布<wbr>存在<wbr>差异，但<wbr>只会<wbr>统计<wbr>一组<wbr>量化<wbr>参数，当<wbr>多次<wbr>调用<wbr>的<wbr>输出<wbr>分布<wbr>差异<wbr>过大时，量化<wbr>误差<wbr>会<wbr>变大。</p></li>
 <li><p>add , cat 等<wbr>多<wbr>输入<wbr>算子<wbr>的<wbr>不同<wbr>输入<wbr>差异<wbr>过大，可能<wbr>造成<wbr>较大<wbr>误差。</p></li>
 <li><p>数据分布<wbr>不合理。plugin 采用<wbr>的<wbr>是<wbr>均匀<wbr>对称<wbr>量化，所以 0 均值<wbr>的<wbr>均匀分布<wbr>最好，应<wbr>尽量避免<wbr>长尾<wbr>和<wbr>离群<wbr>点。同时，数值<wbr>范围<wbr>需要<wbr>与<wbr>量化 bit 相匹配，如果<wbr>使用int8量化<wbr>分布<wbr>为 [-1000, 1000] 均匀分布<wbr>的<wbr>数据，那么<wbr>精度<wbr>显然<wbr>也<wbr>是<wbr>不够<wbr>的。例如，下面<wbr>三个<wbr>分布图，从左到右<wbr>对<wbr>量化<wbr>的<wbr>友好<wbr>性<wbr>依次<wbr>递减，模型<wbr>中<wbr>大部分<wbr>数值<wbr>的<wbr>分布<wbr>应当<wbr>为<wbr>中间<wbr>这种<wbr>分布。在<wbr>实际<wbr>使用<wbr>中，可以<wbr>用 debug 工具<wbr>查看<wbr>模型 weight 和 feature map 的<wbr>分布<wbr>是否<wbr>量化<wbr>友好。因为<wbr>模型<wbr>冗余<wbr>性<wbr>的<wbr>存在，有些<wbr>看起来<wbr>分布<wbr>非常<wbr>量化<wbr>不<wbr>友好<wbr>的 op 并<wbr>不会<wbr>显著<wbr>降低<wbr>模型<wbr>的<wbr>最终<wbr>精度，需要<wbr>结合实际<wbr>的 qat 训练<wbr>难度<wbr>和<wbr>最后<wbr>达到<wbr>的<wbr>量化<wbr>精度<wbr>综合<wbr>考虑。</p></li>
 </ol>
@@ -529,7 +537,7 @@
 <p>对于<wbr>同一<wbr>模型<wbr>而言，不同<wbr>方法<wbr>不同<wbr>参数<wbr>的<wbr>精度/速度<wbr>会<wbr>存在<wbr>较大<wbr>差别，最新<wbr>的<wbr>一些<wbr>研究<wbr>工作<wbr>也<wbr>表明，没有<wbr>一种<wbr>方法<wbr>可以<wbr>在<wbr>所有<wbr>模型<wbr>上<wbr>都<wbr>取得<wbr>最好<wbr>的<wbr>精度，需要<wbr>针对<wbr>地<wbr>调整<wbr>其<wbr>参数。所以<wbr>推荐<wbr>用户<wbr>对<wbr>这<wbr>几种<wbr>校准<wbr>方法<wbr>都<wbr>进行<wbr>尝试。</p>
 <ol class="simple">
 <li><p>min_max。此<wbr>方法<wbr>仅<wbr>统计<wbr>最大值<wbr>最小值<wbr>的<wbr>滑动<wbr>平均，用于<wbr>快速<wbr>确定 Batch size、average_constant 等<wbr>通用<wbr>参数，没有<wbr>太<wbr>多<wbr>技巧。</p></li>
-<li><p>percentile。此<wbr>方法<wbr>是<wbr>所有<wbr>方法<wbr>中<wbr>精度<wbr>上限<wbr>最高<wbr>的，但<wbr>也<wbr>是<wbr>调整<wbr>起来<wbr>最<wbr>麻烦<wbr>的，如果<wbr>通过<wbr>其他<wbr>方法<wbr>或本<wbr>方法<wbr>的<wbr>默认<wbr>参数<wbr>就<wbr>可以<wbr>满足<wbr>精度<wbr>要求，那么<wbr>不<wbr>建议<wbr>在<wbr>调<wbr>参<wbr>上<wbr>花太多<wbr>时间。percentile 可调<wbr>的<wbr>参数<wbr>一共<wbr>有<wbr>两个 bins、percentile。bins 越<wbr>多，max 的<wbr>候选<wbr>项<wbr>间隔<wbr>越小，可<wbr>供<wbr>调整<wbr>的<wbr>粒度<wbr>越细，但<wbr>也<wbr>意味着<wbr>更<wbr>高<wbr>的<wbr>计算<wbr>耗时。建议<wbr>先<wbr>确定 percentile 再<wbr>调整 bins，两者<wbr>交替<wbr>迭代<wbr>缩小<wbr>调参<wbr>范围<wbr>直至<wbr>达到<wbr>满意<wbr>的<wbr>效果。绝大部分<wbr>情况<wbr>下 bins 取 2048 提供<wbr>的<wbr>调整<wbr>粒度<wbr>完全<wbr>足够，不<wbr>需要<wbr>单独<wbr>调整<wbr>这个<wbr>参数。以下<wbr>是<wbr>一个<wbr>模型<wbr>的<wbr>调参<wbr>路径：</p></li>
+<li><p>percentile。此<wbr>方法<wbr>是<wbr>所有<wbr>方法<wbr>中<wbr>精度<wbr>上限<wbr>最高<wbr>的，但<wbr>也<wbr>是<wbr>调整<wbr>起来<wbr>最<wbr>麻烦<wbr>的，如果<wbr>通过<wbr>其他<wbr>方法<wbr>或本<wbr>方法<wbr>的<wbr>默认<wbr>参数<wbr>就<wbr>可以<wbr>满足<wbr>精度<wbr>要求，那么<wbr>不<wbr>建议<wbr>在<wbr>调<wbr>参上<wbr>花太多<wbr>时间。percentile 可调<wbr>的<wbr>参数<wbr>一共<wbr>有<wbr>两个 bins、percentile。bins 越<wbr>多，max 的<wbr>候选<wbr>项<wbr>间隔<wbr>越小，可<wbr>供<wbr>调整<wbr>的<wbr>粒度<wbr>越细，但<wbr>也<wbr>意味着<wbr>更<wbr>高<wbr>的<wbr>计算<wbr>耗时。建议<wbr>先<wbr>确定 percentile 再<wbr>调整 bins，两者<wbr>交替<wbr>迭代<wbr>缩小<wbr>调参<wbr>范围<wbr>直至<wbr>达到<wbr>满意<wbr>的<wbr>效果。绝大部分<wbr>情况<wbr>下 bins 取 2048 提供<wbr>的<wbr>调整<wbr>粒度<wbr>完全<wbr>足够，不<wbr>需要<wbr>单独<wbr>调整<wbr>这个<wbr>参数。以下<wbr>是<wbr>一个<wbr>模型<wbr>的<wbr>调参<wbr>路径：</p></li>
 </ol>
 <table border="1" class="docutils">
 <thead>
@@ -599,7 +607,7 @@
 <p><img alt="calibration_percentile_ln" src="../../_images/calibration_percentile_ln.png"></img></p>
 <p>layernorm 的<wbr>输出<wbr>分布<wbr>会<wbr>呈现出<wbr>若干<wbr>集中度<wbr>非常<wbr>高<wbr>的<wbr>区域，此时 percentile 按照<wbr>正常<wbr>方法<wbr>调整<wbr>对于<wbr>量化<wbr>结果<wbr>不会<wbr>有<wbr>任何<wbr>影响，需要<wbr>将 percentile 调整<wbr>幅度<wbr>增加。</p>
 <ol class="simple">
-<li><p>mse。可<wbr>调整<wbr>的<wbr>参数<wbr>只有 stride，默认 stride 为 1，会<wbr>逐步<wbr>尝试<wbr>最大值<wbr>的 100 分位<wbr>并<wbr>选出<wbr>量化<wbr>反<wbr>量化<wbr>前后<wbr>误差<wbr>最小（L2 距离）的<wbr>分位<wbr>对应<wbr>的<wbr>值。此<wbr>方法<wbr>对大<wbr>模型<wbr>耗时<wbr>较<wbr>高，在<wbr>合理<wbr>范围<wbr>内<wbr>调<wbr>大 stride 可以<wbr>在<wbr>保证<wbr>精度<wbr>的<wbr>前提<wbr>下<wbr>减少<wbr>耗时，stride 调整<wbr>过<wbr>大会<wbr>影响<wbr>精度。注意，调整<wbr>此<wbr>方法<wbr>的<wbr>参数<wbr>只能<wbr>优化<wbr>耗时，并<wbr>不能<wbr>显著<wbr>提升<wbr>精度。</p></li>
+<li><p>mse。可<wbr>调整<wbr>的<wbr>参数<wbr>只有 stride，默认 stride 为 1，会<wbr>逐步<wbr>尝试<wbr>最大值<wbr>的 100 分位<wbr>并<wbr>选出<wbr>量化<wbr>反<wbr>量化<wbr>前后<wbr>误差<wbr>最小（L2 距离）的<wbr>分位<wbr>对应<wbr>的<wbr>值。此<wbr>方法<wbr>对大<wbr>模型<wbr>耗时<wbr>较<wbr>高，在<wbr>合理<wbr>范围<wbr>内调<wbr>大 stride 可以<wbr>在<wbr>保证<wbr>精度<wbr>的<wbr>前提<wbr>下<wbr>减少<wbr>耗时，stride 调整<wbr>过<wbr>大会<wbr>影响<wbr>精度。注意，调整<wbr>此<wbr>方法<wbr>的<wbr>参数<wbr>只能<wbr>优化<wbr>耗时，并<wbr>不能<wbr>显著<wbr>提升<wbr>精度。</p></li>
 <li><p>kl。可调<wbr>的<wbr>参数<wbr>一共<wbr>有<wbr>两个 bin 和 update_interval。由于<wbr>此<wbr>方法<wbr>耗时<wbr>过长，不<wbr>建议<wbr>调整<wbr>默认 bin。update_interval 默认<wbr>为 1，表示<wbr>间隔<wbr>多少<wbr>个 forward step 计算<wbr>一次 KL，调大<wbr>可以<wbr>减少<wbr>耗时（不<wbr>影响<wbr>精度），但<wbr>需要<wbr>保证 update_interval 不<wbr>超过<wbr>总<wbr>的 calibration step，否则<wbr>无法<wbr>得到<wbr>正常<wbr>的<wbr>量化<wbr>参数。<strong>一般<wbr>推荐<wbr>直接<wbr>将 update_interval 设<wbr>为 calibration step</strong>，这样<wbr>前面<wbr>的 forward step 只<wbr>采集<wbr>数据<wbr>更新<wbr>直方图，只有<wbr>最后<wbr>一个 step 才<wbr>会<wbr>计算 KL 和 scale，可以<wbr>最大<wbr>程度<wbr>减少 KL 的<wbr>耗时，同时<wbr>由于<wbr>最终<wbr>的<wbr>直方图<wbr>包含<wbr>所有<wbr>输入<wbr>数据<wbr>的<wbr>统计<wbr>信息，因此<wbr>不会<wbr>对<wbr>精度<wbr>造成<wbr>影响。</p></li>
 <li><p>mix。此<wbr>方法<wbr>为<wbr>混合<wbr>校准，对于<wbr>每<wbr>一个<wbr>需要<wbr>统计<wbr>的<wbr>地方，都<wbr>会<wbr>尝试 percentile 方法<wbr>的<wbr>不同<wbr>参数，选出<wbr>量化<wbr>反<wbr>量化<wbr>前后<wbr>误差<wbr>最小（L2 距离）的<wbr>方法。自动化<wbr>程度较高，没有<wbr>需要<wbr>调整<wbr>的<wbr>参数。</p></li>
 </ol>
@@ -2290,5 +2298,5 @@ Quantized 模型<wbr>中<wbr>部分<wbr>算子<wbr>没有<wbr>经过<wbr>前期<
       });
   </script> 
 
-</body>
+<script></script><script>window.X5_VERSIONS = [{"slug": "latest", "title": "最新", "title_en": "Latest", "is_latest": true}, {"slug": "2.0.0", "title": "V2.0.0", "title_en": "V2.0.0", "is_latest": false}, {"slug": "1.1.2", "title": "V1.1.2", "title_en": "V1.1.2", "is_latest": false}, {"slug": "1.1.1", "title": "V1.1.1", "title_en": "V1.1.1", "is_latest": false}, {"slug": "1.1.0", "title": "V1.1.0", "title_en": "V1.1.0", "is_latest": false}];</script></body>
 </html>

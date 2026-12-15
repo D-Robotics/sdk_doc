@@ -4,7 +4,7 @@
 # 用法:
 #   scripts/import-x5-package.sh <x5_sdk_doc_vX.Y.Z.tar.gz>
 #
-# 归档约定: 顶层为 html/，其中 index.html 为站点入口。
+# 归档约定: 顶层为 html/（版本包）或 latest/（latest 包），其中 index.html 为站点入口。
 # 归档中的文件不会被直接执行；只解压、复制、以及按需读取单个成员。
 set -euo pipefail
 
@@ -30,14 +30,22 @@ fi
 
 echo "==> 解压到临时目录"
 tar -xzf "$TARBALL" -C "$TMP"
-if [[ ! -f "$TMP/html/index.html" ]]; then
-  echo "错误: 归档内未找到 html/index.html" >&2
+
+SRC_DIR=""
+for candidate in html latest; do
+  if [[ -f "$TMP/$candidate/index.html" ]]; then
+    SRC_DIR="$candidate"
+    break
+  fi
+done
+if [[ -z "$SRC_DIR" ]]; then
+  echo "错误: 归档内未找到 html/index.html 或 latest/index.html" >&2
   exit 1
 fi
 
 # 找出仅大小写不同的文件。macOS 默认文件系统大小写不敏感，解压时只会
 # 留下其中一个；这类文件把非保留版本放进 casefix/，由 CI 在 Linux 上还原。
-tar -tzf "$TARBALL" | grep -v '/$' | sed 's|^html/||' > "$TMP/members.txt"
+tar -tzf "$TARBALL" | grep -v '/$' | sed "s|^${SRC_DIR}/||" > "$TMP/members.txt"
 python3 -I - "$TMP/members.txt" "$TMP/collisions.txt" <<'PY'
 import collections
 import sys
@@ -69,15 +77,15 @@ PY
 
 echo "==> 替换 html/ 并重建 casefix/"
 rm -rf "$REPO_ROOT/html" "$REPO_ROOT/casefix"
-mv "$TMP/html" "$REPO_ROOT/html"
+mv "$TMP/$SRC_DIR" "$REPO_ROOT/html"
 mkdir -p "$REPO_ROOT/casefix"
 
 while IFS=$'\t' read -r canonical variant; do
   [[ -z "$canonical" ]] && continue
   echo "    大小写冲突: html/$canonical  +  casefix/$variant"
   mkdir -p "$REPO_ROOT/casefix/$(dirname "$variant")"
-  tar -xOzf "$TARBALL" "html/$variant" > "$REPO_ROOT/casefix/$variant"
-  tar -xOzf "$TARBALL" "html/$canonical" > "$REPO_ROOT/html/$canonical"
+  tar -xOzf "$TARBALL" "$SRC_DIR/$variant" > "$REPO_ROOT/casefix/$variant"
+  tar -xOzf "$TARBALL" "$SRC_DIR/$canonical" > "$REPO_ROOT/html/$canonical"
 done < "$TMP/collisions.txt"
 
 # 构建缓存不提交、不上传

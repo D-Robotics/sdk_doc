@@ -7,7 +7,7 @@
 
 | 项目 | 值 |
 | --- | --- |
-| OSS 路径 | `oss://cn-rdk-front-prod/sdk_doc/` |
+| OSS 路径 | `oss://cn-rdk-front-prod/sdk_doc/versions/latest/` |
 | Endpoint | `https://d-robotics.cc` |
 | Region | `cn-beijing` |
 | 触发方式 | push 到 `main`，或 Actions 页面手动 Run workflow |
@@ -33,7 +33,7 @@
 3. 在本机仓库目录执行（首次约 566MB，推送时间取决于网络）：
 
    ```bash
-   cd /Users/d-robotics/D-Robotics/sdk_doc
+   cd /Users/d-robotics/D-Robotics/D-Robotics-docs/sdk_doc
    git remote add origin https://github.com/<owner>/sdk_doc.git
    git push -u origin main
    ```
@@ -50,12 +50,12 @@
 
 ## 更新手册
 
-1. 拿到新的交付包，例如 `x5_sdk_doc_v2.0.0_1211.tar.gz`。
+1. 拿到新的交付包，例如 `x5_sdk_doc_latest_1215.tar.gz`（顶层目录为 `latest/` 或 `html/` 均可）。
 2. 用导入脚本替换 `html/`（脚本会做路径安全检查、重建 `casefix/`、清理构建缓存）：
 
    ```bash
-   cd /Users/d-robotics/D-Robotics/sdk_doc
-   scripts/import-x5-package.sh ~/Downloads/x5_sdk_doc_vX.Y.Z.tar.gz
+   cd /Users/d-robotics/D-Robotics/D-Robotics-docs/sdk_doc
+   scripts/import-x5-package.sh ~/Downloads/x5_sdk_doc_latest_1215.tar.gz
    ```
 
 3. 提交并推送：
@@ -79,7 +79,7 @@
 - **构建缓存**：`html/.doctrees/` 与 `html/.buildinfo.bak` 是 Sphinx 构建缓存，已在
   `.gitignore` 中排除，不提交也不上传。
 - **旧文件清理**：workflow 使用 `ossutil cp --update`，只新增/覆盖，不会删除 OSS 上已经
-  不存在的旧文件。如果需要完全镜像，请手动执行 `ossutil sync html/ oss://cn-rdk-front-prod/sdk_doc/ --delete`，
+  不存在的旧文件。如果需要完全镜像，请手动执行 `ossutil sync html/ oss://cn-rdk-front-prod/sdk_doc/versions/latest/ --delete`，
   执行前务必确认本地 `html/` 完整。
 - **文件大小**：GitHub 单文件上限 100MB，当前包内最大文件约 8MB，满足要求。
 - **只上传站点内容**：workflow 只同步 `html/` 目录，README、workflow、脚本不会出现在 OSS 上。
